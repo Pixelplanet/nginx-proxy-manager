@@ -376,6 +376,22 @@ describe("create, update, delete", () => {
 		assert.equal(audits.at(-1).action, "deleted");
 	});
 
+	it("stores a part of 64 KiB of multibyte text, and refuses one with more bytes", async () => {
+		// 21000 three-byte characters: 63002 bytes, more than a TEXT column on MySQL would hold as characters go
+		const big = `# ${"€".repeat(21000)}`;
+		const row = await internalSnippet.create(access, { name: "big", server_config: big });
+		assert.equal((await db("nginx_snippet").where("id", row.id).first()).server_config, big);
+		assert.equal(file("/data/nginx/snippets/big.server.conf"), big);
+		const err = await internalSnippet.update(access, { id: row.id, server_config: `# ${"€".repeat(30000)}` }).then(
+			() => null,
+			(e) => e,
+		);
+		assert.ok(err instanceof errs.ValidationError, err?.message);
+		assert.equal(err.details?.code, "too_long");
+		assert.equal((await db("nginx_snippet").where("id", row.id).first()).server_config, big);
+		await internalSnippet.delete(access, { id: row.id });
+	});
+
 	it("rewrites the snippet files from the database", async () => {
 		fs.writeFileSync("/data/nginx/snippets/authelia.server.conf", "tampered;");
 		fs.writeFileSync("/data/nginx/snippets/stale.server.conf", "old;");

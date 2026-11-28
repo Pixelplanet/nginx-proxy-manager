@@ -26,8 +26,10 @@ const up = (knex) => {
 			table.integer("is_deleted").notNull().unsigned().defaultTo(0);
 			table.string("name", 64).notNull();
 			table.string("description", 255).notNull().defaultTo("");
-			table.text("server_config").notNull();
-			table.text("location_config").notNull();
+			// MEDIUMTEXT on MySQL/MariaDB (TEXT holds only 65535 bytes there), text on SQLite and Postgres;
+			// a part is at most 64 KiB of UTF-8, see lib/nginx-snippets.js
+			table.text("server_config", "mediumtext").notNull();
+			table.text("location_config", "mediumtext").notNull();
 			table.json("meta").notNull();
 			table.index("name");
 		})

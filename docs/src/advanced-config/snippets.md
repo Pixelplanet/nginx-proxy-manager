@@ -99,6 +99,7 @@ when NPM starts and when all host configs are regenerated, so don't edit them by
 A snippet is checked before it is saved:
 
 - the name: lower case letters, digits, `_` and `-`, starting with a letter or digit, at most 64 characters
+- each part at most 64 KiB (65536 bytes of UTF-8)
 - the same rules as advanced configuration for `include`, `access_log` and `error_log` (no writing into or
   including other hosts' generated configs), and braces `{ }` must be balanced in each part
 - then `nginx -t`: the new files are written, every enabled host that uses the snippet is regenerated, and a

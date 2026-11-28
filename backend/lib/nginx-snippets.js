@@ -28,8 +28,8 @@ import { scanNginxConfig } from "./nginx-tokenize.js";
 const SNIPPETS_DIR = "/data/nginx/snippets";
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MAX_SNIPPETS_PER_LIST = 20;
-// stored text of one part
-const MAX_PART_LENGTH = 64 * 1024;
+// stored text of one part, in bytes (UTF-8): the columns are MEDIUMTEXT on MySQL, see the migration
+const MAX_PART_BYTES = 64 * 1024;
 // raw nginx config from the npm.advanced_config label
 const MAX_LABEL_CONFIG_BYTES = 16 * 1024;
 const MAX_IGNORED_SNIPPETS = 10;
@@ -118,8 +118,8 @@ const splitLabelSnippets = (value) => {
  */
 const checkSnippetPart = (text) => {
 	const value = `${text ?? ""}`;
-	if (value.length > MAX_PART_LENGTH) {
-		return { code: "too_long", reason: `it is longer than ${MAX_PART_LENGTH} characters` };
+	if (Buffer.byteLength(value, "utf8") > MAX_PART_BYTES) {
+		return { code: "too_long", reason: `it is longer than ${MAX_PART_BYTES / 1024} KiB` };
 	}
 	if (!bracesBalanced(value)) {
 		return { code: "unbalanced_braces", reason: "its braces { } are not balanced" };
@@ -620,7 +620,7 @@ export {
 	LABEL_DIRECTIVES,
 	locationKey,
 	MAX_LABEL_CONFIG_BYTES,
-	MAX_PART_LENGTH,
+	MAX_PART_BYTES,
 	MAX_SNIPPETS_PER_LIST,
 	NAME_PATTERN,
 	normaliseSnippetList,

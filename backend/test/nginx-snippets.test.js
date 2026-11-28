@@ -73,6 +73,14 @@ describe("checks before a snippet is saved", () => {
 		assert.equal(checkSnippetPart('"include" /data/nginx/proxy_host/1.conf;').code, "forbidden_directive");
 		assert.equal(checkSnippetPart("#".repeat(70000)).code, "too_long");
 	});
+
+	it("limits a part to 64 KiB of UTF-8, not to 65536 characters", () => {
+		assert.equal(checkSnippetPart(`#${"x".repeat(64 * 1024 - 1)}`), null);
+		assert.equal(checkSnippetPart(`#${"x".repeat(64 * 1024)}`).code, "too_long");
+		// 30000 characters, 90000 bytes: more than a MySQL TEXT column holds
+		assert.equal(checkSnippetPart(`# ${"€".repeat(30000)}`).code, "too_long");
+		assert.equal(checkSnippetPart(`# ${"€".repeat(21000)}`), null);
+	});
 });
 
 describe("npm.advanced_config label checks", () => {
