@@ -3,7 +3,14 @@ import errs from "../lib/error.js";
 import { castJsonIfNeed } from "../lib/helpers.js";
 import { findForbiddenFileDirective } from "../lib/nginx-advanced.js";
 import { findDuplicatePath, matchSavedLocations } from "../lib/nginx-locations.js";
-import { normaliseSnippetList, sameSnippetList, snippetNamesOfHost } from "../lib/nginx-snippets.js";
+import {
+	checkLocationSnippetChange,
+	checkServerLocationShadowing,
+	normaliseSnippetList,
+	sameSnippetList,
+	serverPartLocations,
+	snippetNamesOfHost,
+} from "../lib/nginx-snippets.js";
 import { global as logger } from "../logger.js";
 import deadHostModel from "../models/dead_host.js";
 import nginxSnippetModel from "../models/nginx_snippet.js";
@@ -80,56 +87,12 @@ const internalHost = {
 	 * @param   {Array}  [existingLocations] the host's current locations
 	 * @throws  {PermissionError}
 	 */
-	assertLocationAdvancedConfigUnchanged: (locations, existingLocations) =>
-		internalHost.assertLocationValueUnchanged(locations, existingLocations, {
-			isOmitted: (loc) => typeof loc.advanced_config === "undefined",
-			read: (loc) => loc?.advanced_config || "",
-			write: (loc, value) => {
-				loc.advanced_config = value;
-			},
-			allowClear: true,
-			message: "You do not have permission to modify advanced configuration",
-		}),
-
-	/**
-	 * The same for the snippets of the custom locations (see assertSnippetsUnchanged()), compared as lists of
-	 * names. Unlike an advanced config, a location's snippets can't be cleared by a user who isn't an admin: an
-	 * auth snippet must not be taken off a location that stays. Mutates `locations`.
-	 *
-	 * @param   {Array}  locations
-	 * @param   {Array}  [existingLocations]
-	 * @throws  {PermissionError}
-	 */
-	assertLocationSnippetsUnchanged: (locations, existingLocations) =>
-		internalHost.assertLocationValueUnchanged(locations, existingLocations, {
-			isOmitted: (loc) => typeof loc.snippets === "undefined",
-			read: (loc) => normaliseSnippetList(loc?.snippets).join(","),
-			write: (loc, value) => {
-				loc.snippets = value ? value.split(",") : [];
-			},
-			allowClear: false,
-			message: "You do not have permission to modify snippets",
-		}),
-
-	/**
-	 * The matching of assertLocationAdvancedConfigUnchanged() for one location field.
-	 *
-	 * @param   {Array}   locations
-	 * @param   {Array}   [existingLocations]
-	 * @param   {Object}  field
-	 * @param   {Function} field.isOmitted  (loc) => true when the incoming location doesn't send the field
-	 * @param   {Function} field.read       (loc) => the value as a comparable string, "" for none
-	 * @param   {Function} field.write      (loc, value) sets the value of an omitted field
-	 * @param   {boolean}  field.allowClear  whether a location at the path of one with a value may have none
-	 * @param   {String}   field.message
-	 * @throws  {PermissionError}
-	 */
-	assertLocationValueUnchanged: (locations, existingLocations, field) => {
+	assertLocationAdvancedConfigUnchanged: (locations, existingLocations) => {
 		const existing = Array.isArray(existingLocations) ? existingLocations : [];
 		// The saved location at the same (trimmed) path; the n-th of a repeated (regex) path is the n-th saved one
 		const savedAtPath = matchSavedLocations(locations, existing);
-		const valueAtPath = (i) => (savedAtPath[i] ? field.read(savedAtPath[i]) : "");
-		const pool = existing.map((l) => field.read(l)).filter(Boolean);
+		const advAtPath = (i) => savedAtPath[i]?.advanced_config || "";
+		const pool = existing.map((l) => l.advanced_config || "").filter(Boolean);
 		const take = (value) => {
 			const i = pool.indexOf(value);
 			if (i === -1) {
@@ -139,40 +102,58 @@ const internalHost = {
 			return true;
 		};
 		const deny = () => {
-			throw new errs.PermissionError(field.message);
+			throw new errs.PermissionError("You do not have permission to modify advanced configuration");
 		};
 
-		// Pass 1: locations that keep the value at their own path
+		// Pass 1: locations that keep the config at their own path
 		const unresolved = [];
 		const omitted = [];
 		for (const [i, loc] of locations.entries()) {
-			const atPath = valueAtPath(i);
-			if (field.isOmitted(loc)) {
+			const atPath = advAtPath(i);
+			if (typeof loc.advanced_config === "undefined") {
 				omitted.push(i);
-			} else if (field.read(loc) === atPath && (!atPath || take(atPath))) {
+			} else if ((loc.advanced_config || "") === atPath && (!atPath || take(atPath))) {
 				// unchanged
 			} else {
-				unresolved.push(i);
+				unresolved.push(loc);
 			}
 		}
 
-		// Pass 2: renamed/moved locations may carry an existing value not already claimed, or none at all
-		for (const i of unresolved) {
-			const value = field.read(locations[i]);
-			if (value && !take(value)) {
-				deny();
-			}
-			if (!value && !field.allowClear && valueAtPath(i)) {
+		// Pass 2: renamed/moved locations may carry an existing config not already claimed, or
+		// none at all
+		for (const loc of unresolved) {
+			if (loc.advanced_config && !take(loc.advanced_config)) {
 				deny();
 			}
 		}
 
-		// Pass 3: locations that omit the field keep the value at their path, if no location that names it
-		// explicitly has claimed it. Running this last stops a new location at an old path taking the value
-		// away from the location it was renamed to.
+		// Pass 3: locations that omit advanced_config keep the one at their path, if no location
+		// that names it explicitly has claimed it. Running this last stops a new location at an
+		// old path taking the config away from the location it was renamed to.
 		for (const i of omitted) {
-			const atPath = valueAtPath(i);
-			field.write(locations[i], atPath && take(atPath) ? atPath : "");
+			const atPath = advAtPath(i);
+			locations[i].advanced_config = atPath && take(atPath) ? atPath : "";
+		}
+	},
+
+	/**
+	 * The snippets of the custom locations, for a user who isn't an admin: see checkLocationSnippetChange() in
+	 * lib/nginx-snippets.js. Locations are matched by the key nginx tells them apart by (`/x` and `^~ /x` are the
+	 * same location, `/x` and `/x/` are not), a location with snippets can't be deleted, renamed or switched off,
+	 * and no new location may take requests away from one. Mutates `locations` (omitted snippets are kept).
+	 *
+	 * @param   {Array}  locations
+	 * @param   {Array}  [existingLocations]
+	 * @throws  {PermissionError}
+	 */
+	assertLocationSnippetsUnchanged: (locations, existingLocations) => {
+		const refused = checkLocationSnippetChange(locations, existingLocations);
+		if (refused) {
+			throw new errs.PermissionError(
+				refused === "shadowed"
+					? "You do not have permission to add a location that takes requests away from a location with snippets"
+					: "You do not have permission to modify snippets",
+			);
 		}
 	},
 
@@ -226,13 +207,46 @@ const internalHost = {
 	assertSnippetsExist: async (data, row, opts = {}) => {
 		await internalHost.assertSnippetsKnown(data, row);
 		await internalHost.assertSnippetsPlaced(data, row, opts);
+		if (!opts.admin) {
+			await internalHost.assertServerLocationsKept(data, row);
+		}
 	},
 
 	/**
-	 * The location parts of the host's snippets go into its main location. When the host's advanced config
-	 * defines its own `location /` (and no custom location at / takes the main location's place) they would apply
-	 * nowhere, and the host would be blocked (503) when it is rendered: the save is refused instead. For callers
-	 * who aren't admins (they can't change snippets or advanced config) only when the save itself causes it.
+	 * For a user who isn't an admin: no new custom location may catch the requests that go to a location of the
+	 * server parts of the host's snippets (the auth_request subrequest), see checkServerLocationShadowing() in
+	 * lib/nginx-snippets.js.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @returns {Promise}
+	 * @throws  {PermissionError}
+	 */
+	assertServerLocationsKept: async (data, row) => {
+		if (!row || !Array.isArray(data.locations)) {
+			return;
+		}
+		const names = snippetNamesOfHost({
+			snippets: typeof data.snippets !== "undefined" ? data.snippets : row.snippets,
+			locations: [...data.locations, ...(Array.isArray(row.locations) ? row.locations : [])],
+		});
+		if (!names.length) {
+			return;
+		}
+		const snippets = await internalNginx.loadSnippetMap();
+		const serverLocations = names.flatMap((name) => serverPartLocations(snippets.get(name)?.server_config));
+		if (checkServerLocationShadowing(data.locations, row.locations, serverLocations)) {
+			throw new errs.PermissionError(
+				"You do not have permission to add a location that takes requests away from a location of the host's snippets",
+			);
+		}
+	},
+
+	/**
+	 * The location parts of the host's snippets go into every location of the host. When the host's advanced
+	 * config defines locations of its own they can't be added there (requests to them would bypass the snippets),
+	 * and the host would be blocked (503) when it is rendered: the save is refused instead. For callers who aren't
+	 * admins (they can't change snippets or advanced config) only when the save itself causes it.
 	 *
 	 * @param   {Object}  data
 	 * @param   {Object}  [row]
@@ -260,7 +274,7 @@ const internalHost = {
 			return;
 		}
 		const err = new errs.ValidationError(
-			`The location part of the snippet ${after.join(", ")} would apply nowhere: the advanced configuration defines its own location /. Use a custom location at / instead, or take the snippet off the host`,
+			`The location part of the snippet ${after.join(", ")} can't cover the whole host: the advanced configuration defines locations of its own, which would bypass it. Move them to custom locations, or take the snippet off the host`,
 		);
 		err.message_i18n = "snippets.unplaced-refused";
 		throw err;

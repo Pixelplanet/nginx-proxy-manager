@@ -95,7 +95,7 @@
 				},
 				"nginx_snippets": {
 					"type": ["object", "null"],
-					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that apply nowhere because the advanced config defines location /) and blocked (the host's own missing and unplaced names: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead)",
+					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that can't cover the host because its advanced config defines locations of its own) and blocked (the host's own missing and unplaced names: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead)",
 					"properties": {
 						"applied": {
 							"type": "array",
@@ -247,7 +247,7 @@
 						"example": true
 					},
 					"snippets": {
-						"description": "Names of nginx snippets for this location: their location part in it, their server part at server level. Only admins may change it",
+						"description": "Names of nginx snippets for this location: their location part in it, their server part at server level. Only admins may change it; for anyone else a location with snippets can't be deleted, renamed (`/x` and `^~ /x` are the same location, `/x/` is another one) or disabled, and no location that takes requests away from it can be added",
 						"$ref": "#/properties/snippets"
 					}
 				}
@@ -264,7 +264,7 @@
 		},
 		"snippets": {
 			"type": "array",
-			"description": "Names of nginx snippets (see /nginx/snippets) for the host: their server part at server level, their location part in the main location. Only admins may change it",
+			"description": "Names of nginx snippets (see /nginx/snippets) for the host: their server part at server level, their location part in every location of the host (the main location, every custom location and the cached-asset locations). Only admins may change it",
 			"maxItems": 20,
 			"uniqueItems": true,
 			"items": {

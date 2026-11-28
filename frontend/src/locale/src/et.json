@@ -1233,7 +1233,7 @@
 		"defaultMessage": "Koodilõigud"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: selle koodilõik {names} puudub või selle asukoha osa ei rakendu kuskil. Loo koodilõik uuesti või eemalda see hostilt."
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: selle koodilõik {names} puudub või selle asukoha osa ei saa hosti katta, sest täpsem konfiguratsioon määrab oma asukohad. Loo koodilõik uuesti, vii need asukohad kohandatud asukohtadesse või eemalda koodilõik hostilt."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Seda kasutab {count} {count, plural, =1 {proksihost} other {proksihosti}}: selle saab kustutada alles siis, kui ükski host seda ei kasuta."
@@ -1242,7 +1242,7 @@
 		"defaultMessage": "Kirjeldus"
 	},
 	"snippets.host-hint": {
-		"defaultMessage": "Nende serveri osa läheb hosti serveriplokki, asukoha osa tema peamisse asukohta (/)."
+		"defaultMessage": "Nende serveri osa läheb hosti serveriplokki, asukoha osa hosti igasse asukohta (peamine asukoht, iga kohandatud asukoht ja vahemällu salvestatud varade asukohad)."
 	},
 	"snippets.in-use": {
 		"defaultMessage": "Seda koodilõiku kasutavad proksihostid: eemalda see neilt kõigepealt"
@@ -1263,7 +1263,7 @@
 		"defaultMessage": "Asukoha osa"
 	},
 	"snippets.location-config.hint": {
-		"defaultMessage": "Lisatakse igasse asukohta, mis koodilõiku kasutab: hosti koodilõikude puhul hosti peamisse asukohta, kohandatud asukoha puhul sellesse. Näiteks auth_request ja edasiantavad päised."
+		"defaultMessage": "Lisatakse igasse asukohta, mis koodilõiku kasutab: hosti koodilõikude puhul hosti igasse asukohta, kohandatud asukoha puhul sellesse. Näiteks auth_request ja edasiantavad päised."
 	},
 	"snippets.location-hint": {
 		"defaultMessage": "Nende asukoha osa läheb sellesse asukohta, serveri osa hosti serveriplokki."
@@ -1311,16 +1311,16 @@
 		"defaultMessage": "Üht valitud koodilõikudest ei ole (enam) olemas"
 	},
 	"snippets.unplaced": {
-		"defaultMessage": "{names} asukoha osa ei rakendu kuskil: täpsem konfiguratsioon määrab oma location /."
+		"defaultMessage": "{names} asukoha osa ei saa katta kogu hosti: täpsem konfiguratsioon määrab oma asukohad."
 	},
 	"snippets.unplaced-hosts": {
-		"defaultMessage": "Asukoha osa ei rakenduks kuskil hostis, mis koodilõiku kasutab (selle täpsem konfiguratsioon määrab oma location /): kasuta seal kohandatud asukohta / või eemalda koodilõik esmalt sellelt hostilt."
+		"defaultMessage": "Asukoha osa ei saa katta hosti, mis koodilõiku kasutab (selle täpsem konfiguratsioon määrab oma asukohad): vii need seal kohandatud asukohtadesse või eemalda koodilõik esmalt sellelt hostilt."
 	},
 	"snippets.unplaced-hosts-list": {
-		"defaultMessage": "Asukoha osa ei rakenduks kuskil hostis {hosts} (täpsem konfiguratsioon määrab oma location /): kasuta seal kohandatud asukohta / või eemalda koodilõik esmalt sealt."
+		"defaultMessage": "Asukoha osa ei saa katta hosti {hosts} (täpsem konfiguratsioon määrab oma asukohad): vii need seal kohandatud asukohtadesse või eemalda koodilõik esmalt sealt."
 	},
 	"snippets.unplaced-refused": {
-		"defaultMessage": "Hosti koodilõikude asukoha osa ei rakenduks kuskil: täpsem konfiguratsioon määrab oma location /. Kasuta selle asemel kohandatud asukohta / või eemalda koodilõigud hostilt."
+		"defaultMessage": "Hosti koodilõikude asukoha osa ei saa katta kogu hosti: täpsem konfiguratsioon määrab oma asukohad. Vii need kohandatud asukohtadesse või eemalda koodilõigud hostilt."
 	},
 	"snippets.used-by": {
 		"defaultMessage": "Kasutab {count} {count, plural, =1 {proksihost} other {proksihosti}}. Salvestamisel kontrollib nginx muudatust neist igaühes."

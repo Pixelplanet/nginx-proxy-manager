@@ -4,13 +4,18 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
+	advancedDefinesLocation,
 	checkLabelAdvancedConfig,
+	checkLocationSnippetChange,
+	checkServerLocationShadowing,
 	checkSnippetPart,
 	expandHostSnippets,
 	isValidSnippetName,
 	LABEL_DIRECTIVES,
+	locationKey,
 	normaliseSnippetList,
 	sameSnippetList,
+	serverPartLocations,
 	snippetNamesOfHost,
 	splitLabelSnippets,
 } from "../lib/nginx-snippets.js";
@@ -192,6 +197,144 @@ describe("npm.advanced_config label checks", () => {
 	});
 });
 
+describe("locations of a host for users who aren't admins", () => {
+	const auth = (path, extra = {}) => ({ path, snippets: ["authelia"], ...extra });
+	const plain = (path, extra = {}) => ({ path, snippets: [], ...extra });
+	const check = (incoming, saved) => checkLocationSnippetChange(structuredClone(incoming), saved);
+
+	it("tells locations apart as nginx does", () => {
+		assert.equal(locationKey("/admin"), locationKey("^~ /admin"));
+		assert.equal(locationKey("/admin"), locationKey('  "/admin" '));
+		assert.equal(locationKey("^~  /admin"), locationKey("^~ /admin"));
+		assert.notEqual(locationKey("/admin"), locationKey("/admin/"));
+		assert.notEqual(locationKey("/admin"), locationKey("= /admin"));
+		assert.notEqual(locationKey("~ ^/admin"), locationKey("~* ^/admin"));
+		assert.notEqual(locationKey("@x"), locationKey("/x"));
+	});
+
+	it("keeps a location's snippets across a modifier change and when they are omitted", () => {
+		assert.equal(check([auth("^~ /admin")], [auth("/admin")]), null);
+		const incoming = [{ path: "^~ /admin" }, { path: "/b" }];
+		assert.equal(checkLocationSnippetChange(incoming, [auth("/admin")]), null);
+		assert.deepEqual(incoming[0].snippets, ["authelia"]);
+		assert.deepEqual(incoming[1].snippets, []);
+		// other fields may change
+		assert.equal(check([auth("/admin", { forward_port: 9 })], [auth("/admin", { forward_port: 8 })]), null);
+		assert.equal(check([plain("/a"), auth("/admin")], [auth("/admin"), plain("/a")]), null);
+	});
+
+	it("refuses taking snippets off, deleting, renaming or switching off a location with snippets", () => {
+		assert.equal(check([plain("^~ /admin")], [auth("/admin")]), "changed");
+		assert.equal(check([plain("/admin/")], [auth("/admin")]), "removed");
+		assert.equal(check([auth("/admin/")], [auth("/admin")]), "changed");
+		assert.equal(check([], [auth("/admin")]), "removed");
+		assert.equal(check([plain("= /admin")], [auth("/admin")]), "removed");
+		assert.equal(check([auth("/admin", { enabled: false })], [auth("/admin")]), "disabled");
+		// a location switched off by an admin may stay off
+		assert.equal(check([auth("/admin", { enabled: false })], [auth("/admin", { enabled: false })]), null);
+	});
+
+	it("refuses moving snippets to another location or adding them", () => {
+		assert.equal(check([plain("/admin"), auth("/b")], [auth("/admin"), plain("/b")]), "changed");
+		assert.equal(check([plain("/admin"), plain("/b", { snippets: ["authelia"] })], [auth("/admin")]), "changed");
+		assert.equal(check([plain("/b", { snippets: ["x"] })], []), "changed");
+	});
+
+	it("refuses new locations that take requests away from a protected prefix location", () => {
+		const saved = [auth("/admin"), plain("/blog")];
+		for (const path of ["~ ^/admin", "~* \\.php$", "/admin/x", "^~ /admin/x", "/adminx", "= /admin"]) {
+			assert.equal(check([...saved, plain(path)], saved), "shadowed", path);
+		}
+		// a renamed unprotected location is new as well
+		assert.equal(check([auth("/admin"), plain("/admin/blog")], saved), "shadowed");
+		// switching on a location that was off counts as new
+		const off = [auth("/admin"), plain("/admin/x", { enabled: false })];
+		assert.equal(check([auth("/admin"), plain("/admin/x")], off), "shadowed");
+		for (const path of ["/shop", "^~ /static", "= /", "@fallback"]) {
+			assert.equal(check([...saved, plain(path)], saved), null, path);
+		}
+		// added switched off: not rendered
+		assert.equal(check([...saved, plain("~ ^/", { enabled: false })], saved), null);
+		// a protected location at / covers every prefix
+		assert.equal(check([auth("/"), plain("/x")], [auth("/")]), "shadowed");
+		// nothing protected: anything goes
+		assert.equal(check([plain("/a"), plain("~ ^/")], [plain("/a")]), null);
+	});
+
+	it("keeps a protected regex location first among the regex ones", () => {
+		const saved = [plain("~ ^/api"), auth("~ ^/admin"), plain("/x")];
+		assert.equal(check(saved, saved), null);
+		assert.equal(check([...saved, plain("/y")], saved), "shadowed");
+		assert.equal(check([...saved, plain("@named")], saved), null);
+		assert.equal(check([saved[1], saved[0], saved[2]], saved), "shadowed");
+		assert.equal(check([saved[0], saved[1], plain("^~ /x")], saved), "shadowed");
+		assert.equal(check([saved[2], saved[0], saved[1]], saved), null);
+	});
+});
+
+describe("locations of the snippets' server parts", () => {
+	const authelia = serverPartLocations(SERVER);
+	const authentik = serverPartLocations(
+		"location /outpost.goauthentik.io {\n  proxy_pass http://ak:9000;\n}\nlocation @goauthentik_proxy_signin {\n  return 302 /x;\n}",
+	);
+	const check = (incoming, saved, server) => checkServerLocationShadowing(structuredClone(incoming), saved, server);
+	const plain = (path, extra = {}) => ({ path, ...extra });
+
+	it("reads the top-level locations of a server part", () => {
+		assert.deepEqual(
+			authelia.map((p) => p.normalised),
+			["/internal/authelia/authz"],
+		);
+		assert.deepEqual(
+			authentik.map((p) => p.normalised),
+			["/outpost.goauthentik.io", "@goauthentik_proxy_signin"],
+		);
+		assert.deepEqual(serverPartLocations("client_max_body_size 1m;"), []);
+	});
+
+	it("refuses new locations that catch requests to them, for users who aren't admins", () => {
+		for (const path of ["~ ^/", "~* \\.io/", "= /internal/authelia/authz", "/internal/authelia/authz/x"]) {
+			assert.equal(check([plain(path)], [], authelia), "shadowed", path);
+		}
+		for (const path of ["/outpost.goauthentik.io/auth", "^~ /outpost.goauthentik.io/auth/nginx"]) {
+			assert.equal(check([plain(path)], [], authentik), "shadowed", path);
+		}
+		for (const path of ["/", "= /", "^~ /", "/internal", "^~ /internal", "/api", "@fallback"]) {
+			assert.equal(check([plain(path)], [], authelia), null, path);
+		}
+		// kept, switched off, or nothing to protect
+		assert.equal(check([plain("~ ^/")], [plain("~ ^/")], authelia), null);
+		assert.equal(check([plain("~ ^/", { enabled: false })], [], authelia), null);
+		assert.equal(check([plain("~ ^/")], [plain("~ ^/", { enabled: false })], authelia), "shadowed");
+		assert.equal(check([plain("~ ^/")], [], []), null);
+		assert.equal(check([plain("~ ^/")], [], serverPartLocations("location @x { return 200; }")), null);
+	});
+
+	it("refuses exact and ^~ locations next to a regex location of a server part", () => {
+		const regex = serverPartLocations("location ~ ^/internal/ { internal; }");
+		assert.equal(check([plain("= /x")], [], regex), "shadowed");
+		assert.equal(check([plain("^~ /x")], [], regex), "shadowed");
+		assert.equal(check([plain("^~ /x")], [plain("/x")], regex), "shadowed");
+		assert.equal(check([plain("/x")], [], regex), null);
+	});
+});
+
+describe("whether a host's advanced config defines a location", () => {
+	it("finds location blocks, also nested and in included files", () => {
+		assert.equal(advancedDefinesLocation(""), false);
+		assert.equal(advancedDefinesLocation("client_max_body_size 1m; # location / {"), false);
+		assert.equal(advancedDefinesLocation("add_header X location;"), false);
+		assert.equal(advancedDefinesLocation("location /a { return 200; }"), true);
+		assert.equal(advancedDefinesLocation("location ~ ^/ { }"), true);
+		assert.equal(advancedDefinesLocation("if ($x) { set $a 1; }\nlocation @n { }"), true);
+		const includes = {
+			scan: (text) => ({ directives: new Set(text.includes("locs") ? ["location"] : ["add_header"]) }),
+		};
+		assert.equal(advancedDefinesLocation("include /data/nginx/custom/locs.conf;", includes), true);
+		assert.equal(advancedDefinesLocation("include /data/nginx/custom/headers.conf;", includes), false);
+	});
+});
+
 describe("expandHostSnippets", () => {
 	it("adds the server part once and the location part to the main location", () => {
 		const host = expandHostSnippets(
@@ -232,42 +375,52 @@ describe("expandHostSnippets", () => {
 		assert.deepEqual(host.npm_snippets.applied, ["authelia", "server-only"]);
 	});
 
-	it("puts the host's location parts into a custom location at / that replaces the main location", () => {
+	it("puts the host's location parts into every location of the host, before the location's own", () => {
 		const host = expandHostSnippets(
 			{
-				snippets: ["authelia"],
-				locations: [{ path: " / ", advanced_config: "", snippets: ["headers", "authelia"] }],
+				snippets: ["authelia", "server-only"],
+				locations: [
+					{ path: " / ", advanced_config: "", snippets: ["headers", "authelia"] },
+					{ path: "/api", advanced_config: "proxy_set_header X 1;" },
+					{ path: "~ ^/", snippets: [] },
+					{ path: "= /exact" },
+					{ path: "@named" },
+					{ path: "/off", enabled: false },
+				],
 			},
 			snippets,
 		);
-		assert.equal(host.npm_snippets_location, "");
-		assert.equal(
-			host.locations[0].advanced_config,
-			`${inc("authelia", "location")}\n${inc("headers", "location")}`,
-		);
+		const auth = inc("authelia", "location");
+		// the generated location / and the host's asset location, when they are rendered
+		assert.equal(host.npm_snippets_location, auth);
+		assert.equal(host.locations[0].advanced_config, `${auth}\n${inc("headers", "location")}`);
+		assert.equal(host.locations[1].advanced_config, `proxy_set_header X 1;\n${auth}`);
+		for (const index of [2, 3, 4, 5]) {
+			assert.equal(host.locations[index].advanced_config, auth, host.locations[index].path);
+		}
 		assert.deepEqual(host.npm_snippets.unplaced, []);
+		assert.equal(host.npm_snippets_blocked, false);
 	});
 
-	it("reports the host's location parts as unplaced when the advanced config defines location /", () => {
+	it("blocks the host when its advanced config defines a location the host's snippets can't cover", () => {
 		const host = expandHostSnippets(
-			{ advanced_config: "location / { return 200; }", snippets: ["authelia"] },
+			{ advanced_config: "location /x { return 200; }", snippets: ["authelia"], locations: [{ path: "/" }] },
 			snippets,
 			{
-				advancedHasDefaultLocation: true,
+				advancedHasLocation: true,
 			},
 		);
-		assert.equal(host.npm_snippets_location, "");
 		assert.deepEqual(host.npm_snippets.unplaced, ["authelia"]);
 		// not served without it
 		assert.deepEqual(host.npm_snippets.blocked, ["authelia"]);
 		assert.equal(host.npm_snippets_blocked, true);
 		// the server part still applies
 		assert.ok(host.advanced_config.includes(inc("authelia", "server")));
-		// a snippet without a location part has nothing to place
+		// a snippet without a location part has nothing to cover
 		const serverOnly = expandHostSnippets(
 			{ advanced_config: "location / { return 200; }", snippets: ["server-only"] },
 			snippets,
-			{ advancedHasDefaultLocation: true },
+			{ advancedHasLocation: true },
 		);
 		assert.equal(serverOnly.npm_snippets_blocked, false);
 	});
@@ -286,7 +439,7 @@ describe("expandHostSnippets", () => {
 		assert.equal(host.npm_snippets_blocked, true);
 		assert.equal(host.advanced_config, "");
 		assert.equal(host.npm_snippets_location, inc("headers", "location"));
-		assert.equal(host.locations[0].advanced_config, undefined);
+		assert.equal(host.locations[0].advanced_config, inc("headers", "location"));
 		assert.deepEqual(host.locations[0].npm_missing_snippets, ["gone"]);
 	});
 
@@ -307,8 +460,11 @@ describe("expandHostSnippets", () => {
 		assert.deepEqual(host.npm_snippets.blocked, []);
 		assert.deepEqual(host.npm_snippets.missing, ["gone"]);
 		assert.deepEqual(host.locations[0].npm_missing_snippets, ["gone"]);
-		// the known one is still included (the location is a 503 stub anyway)
-		assert.equal(host.locations[0].advanced_config, inc("authelia", "location"));
+		// the known ones are still included (the location is a 503 stub anyway)
+		assert.equal(
+			host.locations[0].advanced_config,
+			`${inc("headers", "location")}\n${inc("authelia", "location")}`,
+		);
 		assert.equal(host.locations[1].npm_missing_snippets, undefined);
 		assert.equal(host.locations[2].npm_missing_snippets, undefined);
 	});

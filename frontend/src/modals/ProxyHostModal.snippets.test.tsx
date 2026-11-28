@@ -210,7 +210,13 @@ describe("snippets on the proxy host form", () => {
 			...host,
 			snippets: ["authelia"],
 			locations: [
-				{ path: "/admin", forward_scheme: "http", forward_host: "adm", forward_port: 80, snippets: ["authelia"] },
+				{
+					path: "/admin",
+					forward_scheme: "http",
+					forward_host: "adm",
+					forward_port: 80,
+					snippets: ["authelia"],
+				},
 			],
 		};
 		await open();
@@ -230,7 +236,12 @@ describe("snippets on the proxy host form", () => {
 			...host,
 			snippets: ["authelia", "sso"],
 			meta: {
-				nginx_snippets: { applied: [], missing: ["ghost", "sso"], unplaced: ["authelia"], blocked: ["sso", "authelia"] },
+				nginx_snippets: {
+					applied: [],
+					missing: ["ghost", "sso"],
+					unplaced: ["authelia"],
+					blocked: ["sso", "authelia"],
+				},
 			},
 		} as any;
 		await open();
@@ -238,7 +249,7 @@ describe("snippets on the proxy host form", () => {
 		expect(screen.getByTestId("snippets-blocked")).toHaveTextContent(
 			"Every request to this host gets a 503: its snippet sso, authelia is missing",
 		);
-		expect(status).toHaveTextContent("The location part of authelia applies nowhere");
+		expect(status).toHaveTextContent("The location part of authelia can't cover the whole host");
 		// a location's missing snippet, not the host's
 		expect(status).toHaveTextContent("Custom locations that use ghost are not served (503)");
 	});
@@ -316,9 +327,7 @@ describe("npm.snippets and npm.advanced_config labels", () => {
 
 	it("tell users who aren't admins that an admin has to add the snippets", async () => {
 		currentUser = user;
-		candidateItems = [
-			container("wiki", { snippets_admin_only: true, advanced_config_status: "admin_only" }),
-		];
+		candidateItems = [container("wiki", { snippets_admin_only: true, advanced_config_status: "admin_only" })];
 		await open("new");
 		await pick("wiki");
 		expect(screen.getByTestId("snippets-admin-only")).toBeVisible();

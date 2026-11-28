@@ -1233,7 +1233,7 @@
 		"defaultMessage": "Đoạn cấu hình"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: đoạn cấu hình {names} của host bị thiếu hoặc phần location của nó không được áp dụng ở đâu. Hãy tạo lại đoạn cấu hình hoặc gỡ nó khỏi host."
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: đoạn cấu hình {names} của host bị thiếu, hoặc phần location của nó không thể bao phủ host vì cấu hình nâng cao tự định nghĩa các location riêng. Hãy tạo lại đoạn cấu hình, chuyển các location đó thành vị trí tùy chỉnh, hoặc gỡ đoạn cấu hình khỏi host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Nó đang được {count} proxy host dùng: chỉ xóa được khi không còn host nào dùng nó."
@@ -1242,7 +1242,7 @@
 		"defaultMessage": "Mô tả"
 	},
 	"snippets.host-hint": {
-		"defaultMessage": "Phần server được đặt vào khối server của host, phần location vào location chính của nó (/)."
+		"defaultMessage": "Phần server được đặt vào khối server của host, phần location vào mọi location của host (location chính, mỗi vị trí tùy chỉnh và các location cho tài nguyên được lưu đệm)."
 	},
 	"snippets.in-use": {
 		"defaultMessage": "Đoạn cấu hình này đang được các proxy host dùng: hãy gỡ nó khỏi các host đó trước"
@@ -1263,7 +1263,7 @@
 		"defaultMessage": "Phần location"
 	},
 	"snippets.location-config.hint": {
-		"defaultMessage": "Được chèn vào mỗi location dùng đoạn cấu hình: location chính của host với đoạn cấu hình của host, một vị trí tùy chỉnh với đoạn cấu hình riêng của nó. Ví dụ auth_request và các header cần chuyển tiếp."
+		"defaultMessage": "Được chèn vào mỗi location dùng đoạn cấu hình: mọi location của host với đoạn cấu hình của host, một vị trí tùy chỉnh với đoạn cấu hình riêng của nó. Ví dụ auth_request và các header cần chuyển tiếp."
 	},
 	"snippets.location-hint": {
 		"defaultMessage": "Phần location được đặt vào location này, phần server vào khối server của host."
@@ -1311,16 +1311,16 @@
 		"defaultMessage": "Một trong các đoạn cấu hình đã chọn không (còn) tồn tại"
 	},
 	"snippets.unplaced": {
-		"defaultMessage": "Phần location của {names} không được áp dụng ở đâu: cấu hình nâng cao tự định nghĩa location /."
+		"defaultMessage": "Phần location của {names} không thể bao phủ toàn bộ host: cấu hình nâng cao tự định nghĩa các location riêng."
 	},
 	"snippets.unplaced-hosts": {
-		"defaultMessage": "Phần location sẽ không được áp dụng ở đâu trong một host dùng đoạn cấu hình này (cấu hình nâng cao của host tự định nghĩa location /): hãy dùng một vị trí tùy chỉnh tại / ở đó, hoặc gỡ đoạn cấu hình khỏi host đó trước."
+		"defaultMessage": "Phần location không thể bao phủ một host dùng đoạn cấu hình này (cấu hình nâng cao của host tự định nghĩa các location riêng): hãy chuyển chúng thành vị trí tùy chỉnh ở đó, hoặc gỡ đoạn cấu hình khỏi host đó trước."
 	},
 	"snippets.unplaced-hosts-list": {
-		"defaultMessage": "Phần location sẽ không được áp dụng ở đâu trong {hosts} (cấu hình nâng cao tự định nghĩa location /): hãy dùng một vị trí tùy chỉnh tại / ở đó, hoặc gỡ đoạn cấu hình ra trước."
+		"defaultMessage": "Phần location không thể bao phủ {hosts} (cấu hình nâng cao tự định nghĩa các location riêng): hãy chuyển chúng thành vị trí tùy chỉnh ở đó, hoặc gỡ đoạn cấu hình ra trước."
 	},
 	"snippets.unplaced-refused": {
-		"defaultMessage": "Phần location của các đoạn cấu hình của host sẽ không được áp dụng ở đâu: cấu hình nâng cao tự định nghĩa location /. Hãy dùng một vị trí tùy chỉnh tại / thay thế, hoặc gỡ các đoạn cấu hình khỏi host."
+		"defaultMessage": "Phần location của các đoạn cấu hình của host không thể bao phủ toàn bộ host: cấu hình nâng cao tự định nghĩa các location riêng. Hãy chuyển chúng thành vị trí tùy chỉnh, hoặc gỡ các đoạn cấu hình khỏi host."
 	},
 	"snippets.used-by": {
 		"defaultMessage": "Đang được {count} proxy host dùng. Khi lưu, nginx kiểm tra thay đổi trong từng host đó."

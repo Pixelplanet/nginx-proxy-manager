@@ -44,6 +44,7 @@ import {
 } from "../lib/nginx-locations.js";
 import { createReloadWaiter } from "../lib/nginx-reload.js";
 import {
+	advancedDefinesLocation,
 	expandHostSnippets,
 	normaliseSnippetList,
 	PARTS as SNIPPET_PARTS,
@@ -3506,9 +3507,12 @@ const internalNginx = {
 			return host;
 		}
 		const snippets = snippetNamesOfHost(host).length ? await internalNginx.loadSnippetMap(override) : new Map();
+		const hostLocationParts = normaliseSnippetList(host.snippets).some((name) =>
+			`${snippets.get(name)?.location_config ?? ""}`.trim(),
+		);
 		return expandHostSnippets(host, snippets, {
-			advancedHasDefaultLocation:
-				!!host.advanced_config && internalNginx.advancedConfigHasDefaultLocation(host.advanced_config),
+			advancedHasLocation:
+				hostLocationParts && advancedDefinesLocation(host.advanced_config, createIncludeReader()),
 		});
 	},
 
@@ -3670,8 +3674,8 @@ const internalNginx = {
 						continue;
 					}
 					const host = await internalNginx.withSnippets(row, override);
-					// a location part added to a snippet that a host with its own `location /` in the advanced
-					// config uses: it would apply nowhere and block that host, see assertSnippetsPlaced()
+					// a location part added to a snippet that a host with locations in its own advanced config uses:
+					// requests to them would bypass it, so it would block that host, see assertSnippetsPlaced()
 					if (host.npm_snippets?.unplaced?.includes(snippet.name)) {
 						unplaced.push({ id: row.id, domain_names: row.domain_names || [] });
 					}
@@ -3771,12 +3775,12 @@ const internalNginx = {
 
 	/**
 	 * @param   {Object} snippet  {name}
-	 * @param   {Array<{id: Number, domain_names: String[]}>} hosts  the hosts its location part would apply nowhere in
+	 * @param   {Array<{id: Number, domain_names: String[]}>} hosts  the hosts its location part can't cover
 	 * @returns {errs.ValidationError} details.kind "snippet_unplaced" with the hosts
 	 */
 	buildSnippetUnplacedError: (snippet, hosts) => {
 		const err = new errs.ValidationError(
-			`The location part of snippet "${snippet.name}" would apply nowhere in ${hosts.map((h) => hostLabel("proxy_host", h)).join(", ")}: the advanced configuration defines its own location /. Use a custom location at / there, or take the snippet off ${hosts.length === 1 ? "that host" : "those hosts"} first`,
+			`The location part of snippet "${snippet.name}" can't cover ${hosts.map((h) => hostLabel("proxy_host", h)).join(", ")}: the advanced configuration defines locations of its own, which would bypass it. Move them to custom locations there, or take the snippet off ${hosts.length === 1 ? "that host" : "those hosts"} first`,
 		);
 		err.message_i18n = "snippets.unplaced-hosts";
 		err.details = { kind: "snippet_unplaced", snippet_name: snippet.name, hosts };

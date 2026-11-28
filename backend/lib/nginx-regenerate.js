@@ -71,7 +71,7 @@ const errorDetails = (details) => (details && typeof details === "object" ? deta
  * @returns {String}
  */
 const snippetsBlockedMessage = (names) =>
-	`Not served (503): the snippet ${names.join(", ")} is missing or its location part applies nowhere`;
+	`Not served (503): the snippet ${names.join(", ")} is missing or its location part can't cover the host`;
 
 const SUSPENDED_MESSAGE = "A certificate request for this host is running, it is configured again once that is done";
 
@@ -105,9 +105,12 @@ const summarise = (results) => {
 			continue;
 		}
 		summary.regenerated++;
-		// the host's own snippets that are missing or apply nowhere: it answers every request with 503
+		// the host's own snippets that are missing or can't cover it: it answers every request with 503
 		const blocked = Array.isArray(meta?.nginx_snippets?.blocked) ? meta.nginx_snippets.blocked : [];
-		const message = [blocked.length ? snippetsBlockedMessage(blocked) : null, locationWarning(meta?.nginx_locations)]
+		const message = [
+			blocked.length ? snippetsBlockedMessage(blocked) : null,
+			locationWarning(meta?.nginx_locations),
+		]
 			.filter(Boolean)
 			.join("\n");
 		if (message) {

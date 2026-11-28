@@ -71,7 +71,11 @@ beforeEach(() => {
 							code: 409,
 							message: "in use",
 							message_i18n: "snippets.in-use",
-							details: { kind: "snippet_in_use", name: "authelia", hosts: [{ id: 3, domain_names: ["app.example.com"] }] },
+							details: {
+								kind: "snippet_in_use",
+								name: "authelia",
+								hosts: [{ id: 3, domain_names: ["app.example.com"] }],
+							},
 						},
 					},
 					409,
@@ -181,7 +185,7 @@ describe("Snippet modal", () => {
 		);
 	});
 
-	it("words a part that can't be saved, and a location part that would apply nowhere", async () => {
+	it("words a part that can't be saved, and a location part that can't cover a host", async () => {
 		saveAnswer = {
 			status: 400,
 			body: {
@@ -202,7 +206,7 @@ describe("Snippet modal", () => {
 			body: {
 				error: {
 					code: 400,
-					message: "The location part ... would apply nowhere",
+					message: "The location part ... can't cover ...",
 					message_i18n: "snippets.unplaced-hosts",
 					details: {
 						kind: "snippet_unplaced",
@@ -213,9 +217,7 @@ describe("Snippet modal", () => {
 			},
 		};
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
-		expect(
-			await screen.findByText(/The location part would apply nowhere in own-root\.example\.com/),
-		).toBeInTheDocument();
+		expect(await screen.findByText(/The location part can't cover own-root\.example\.com/)).toBeInTheDocument();
 	});
 
 	it("shows where nginx rejected the snippet on save", async () => {

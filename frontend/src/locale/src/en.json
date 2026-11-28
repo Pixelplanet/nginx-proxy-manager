@@ -1233,7 +1233,7 @@
 		"defaultMessage": "Snippets"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Every request to this host gets a 503: its snippet {names} is missing or its location part applies nowhere. Create the snippet again, or take it off the host."
+		"defaultMessage": "Every request to this host gets a 503: its snippet {names} is missing, or its location part can't cover the host because the advanced configuration defines locations of its own. Create the snippet again, move those locations to custom locations, or take the snippet off the host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "It is used by {count} {count, plural, =1 {proxy host} other {proxy hosts}}: it can only be deleted once no host uses it."
@@ -1242,7 +1242,7 @@
 		"defaultMessage": "Description"
 	},
 	"snippets.host-hint": {
-		"defaultMessage": "Their server part goes into the host's server block, their location part into its main location (/)."
+		"defaultMessage": "Their server part goes into the host's server block, their location part into every location of the host (the main location, each custom location and the cached-asset locations)."
 	},
 	"snippets.in-use": {
 		"defaultMessage": "This snippet is used by proxy hosts: take it off those hosts first"
@@ -1263,7 +1263,7 @@
 		"defaultMessage": "Location part"
 	},
 	"snippets.location-config.hint": {
-		"defaultMessage": "Included in each location that uses the snippet: the host's main location for the host's snippets, a custom location for its own. For example auth_request and the headers to pass on."
+		"defaultMessage": "Included in each location that uses the snippet: every location of the host for the host's snippets, a custom location for its own. For example auth_request and the headers to pass on."
 	},
 	"snippets.location-hint": {
 		"defaultMessage": "Their location part goes into this location, their server part into the host's server block."
@@ -1311,16 +1311,16 @@
 		"defaultMessage": "One of the selected snippets doesn't exist (any more)"
 	},
 	"snippets.unplaced": {
-		"defaultMessage": "The location part of {names} applies nowhere: the advanced configuration defines its own location /."
+		"defaultMessage": "The location part of {names} can't cover the whole host: the advanced configuration defines locations of its own."
 	},
 	"snippets.unplaced-hosts": {
-		"defaultMessage": "The location part would apply nowhere in a host that uses the snippet (its advanced configuration defines its own location /): use a custom location at / there, or take the snippet off that host first."
+		"defaultMessage": "The location part can't cover a host that uses the snippet (its advanced configuration defines locations of its own): move them to custom locations there, or take the snippet off that host first."
 	},
 	"snippets.unplaced-hosts-list": {
-		"defaultMessage": "The location part would apply nowhere in {hosts} (the advanced configuration defines its own location /): use a custom location at / there, or take the snippet off first."
+		"defaultMessage": "The location part can't cover {hosts} (the advanced configuration defines locations of its own): move them to custom locations there, or take the snippet off first."
 	},
 	"snippets.unplaced-refused": {
-		"defaultMessage": "The location part of the host's snippets would apply nowhere: the advanced configuration defines its own location /. Use a custom location at / instead, or take the snippets off the host."
+		"defaultMessage": "The location part of the host's snippets can't cover the whole host: the advanced configuration defines locations of its own. Move them to custom locations, or take the snippets off the host."
 	},
 	"snippets.used-by": {
 		"defaultMessage": "Used by {count} {count, plural, =1 {proxy host} other {proxy hosts}}. Saving checks the change with nginx in each of them."

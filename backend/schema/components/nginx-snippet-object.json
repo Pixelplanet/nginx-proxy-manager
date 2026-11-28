@@ -42,13 +42,13 @@
 		"server_config": {
 			"type": "string",
 			"maxLength": 65536,
-			"description": "Included at server level of every proxy host that uses the snippet (on the host or one of its custom locations), eg. the internal location the auth_request goes to",
-			"example": "location /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}"
+			"description": "Included at server level of every proxy host that uses the snippet (on the host or one of its custom locations), eg. the internal location the auth_request goes to.",
+			"example": "location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}"
 		},
 		"location_config": {
 			"type": "string",
 			"maxLength": 65536,
-			"description": "Included in each proxied location that uses the snippet: the host's main location for the host's snippets, a custom location for its own",
+			"description": "Included in each proxied location that uses the snippet: every location of the host (main, custom and cached-asset locations) for the host's snippets, a custom location for its own.",
 			"example": "auth_request /internal/authelia/authz;\nauth_request_set $user $upstream_http_remote_user;\nproxy_set_header Remote-User $user;\nerror_page 401 =302 https://auth.example.com/?rd=$scheme://$http_host$request_uri;"
 		},
 		"meta": {
@@ -83,7 +83,7 @@
 					},
 					"on_host": {
 						"type": "boolean",
-						"description": "Used by the host itself (its main location)"
+						"description": "Used by the host itself (every location of the host)"
 					},
 					"locations": {
 						"type": "array",

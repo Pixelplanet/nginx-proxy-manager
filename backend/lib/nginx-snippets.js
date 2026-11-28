@@ -5,8 +5,9 @@
  * - the server part (an internal `location /internal/authelia { ... }` the auth_request goes to) is included at
  *   server level of every host that uses the snippet, on the host or on one of its custom locations
  * - the location part (`auth_request ...; error_page 401 =302 ...; proxy_set_header Remote-User ...;`) is
- *   included in each proxied location that uses it: the host's main location (the generated `location /`, or a
- *   custom location at `/` that takes its place) for the host's snippets, a custom location for its own
+ *   included in each proxied location that uses it. A host's snippets apply to the whole host: every location
+ *   NPM renders for it (the generated `location /`, every custom location, also regex and named ones, and the
+ *   copies of them that serve cached assets). A custom location's own snippets go into that location.
  *
  * The database is the source of truth, the parts are written to SNIPPETS_DIR as <name>.server.conf and
  * <name>.location.conf (see internal/nginx-snippet.js), and the generated host configs include them. The include
@@ -259,6 +260,25 @@ const appendLines = (advanced, lines) => {
 const hasPart = (snippet, part) => `${snippet?.[`${part}_config`] ?? ""}`.trim() !== "";
 
 /**
+ * Whether a host's own advanced config defines a location (also in a file it includes): the snippets of the host
+ * can't be added to it, so a request it serves would bypass them.
+ *
+ * @param   {String} advanced  the host's advanced config, without the snippet include lines
+ * @param   {Object} [includes]  from createIncludeReader() (lib/nginx-includes.js)
+ * @returns {boolean}
+ */
+const advancedDefinesLocation = (advanced, includes = null) => {
+	const text = `${advanced ?? ""}`;
+	if (!/location/.test(text) && !/include/.test(text)) {
+		return false;
+	}
+	if (scanNginxConfig(text).statements.some((st) => st.tokens[0] === "location")) {
+		return true;
+	}
+	return includes ? includes.scan(text).directives.has("location") : false;
+};
+
+/**
  * The host as it is rendered with its snippets: a copy whose advanced config (and each location's) ends with the
  * include lines of the snippets it uses.
  *
@@ -269,19 +289,22 @@ const hasPart = (snippet, part) => `${snippet?.[`${part}_config`] ?? ""}`.trim()
  *   One on the host itself blocks the whole host (npm_snippets_blocked: every request gets a 503, see
  *   templates/proxy_host.conf); one on an enabled custom location is set on that location's copy as
  *   npm_missing_snippets, and preflightLocation() (lib/nginx-locations.js) replaces the location by a 503 stub
- * - location parts of the host's snippets that apply nowhere (unplaced, see below) block the host as well; a
- *   save that would cause this is refused, see internalHost.assertSnippetsPlaced()
+ * - location parts of the host's snippets that can't cover the whole host (unplaced, see below) block the host
+ *   as well; a save that would cause this is refused, see internalHost.assertSnippetsPlaced()
  *
  * - server parts: of the host's snippets and of every location's that is not switched off, each once
- * - location parts: the host's snippets go into its main location: the generated `location /`
- *   (npm_snippets_location, see templates/proxy_host.conf) or the custom location at `/` that replaces it (with
- *   that location's own snippets after them). When the host's own advanced config defines `location /`, they
- *   apply nowhere and are listed as unplaced (shown in the UI). A location's own snippets go into that location.
+ * - location parts: the host's snippets apply to the whole host. They go into the generated `location /` and the
+ *   host's asset cache location (npm_snippets_location, see templates/proxy_host.conf and _assets.conf) and into
+ *   every custom location (regex and named ones too; the nested asset location repeats the location's advanced
+ *   config), followed by the location's own snippets that aren't the host's. When the host's own advanced config
+ *   defines a location (opts.advancedHasLocation), the requests it serves would bypass them: they are listed as
+ *   unplaced (shown in the UI). A location's own snippets go into that location only.
  *
  * @param   {Object}   host       proxy host row (advanced_config, snippets, locations)
  * @param   {Map<String, Object>} snippets  the existing snippets by name ({server_config, location_config})
  * @param   {Object}   [opts]
- * @param   {boolean}  [opts.advancedHasDefaultLocation]  the host's advanced config defines `location /`
+ * @param   {boolean}  [opts.advancedHasLocation]  the host's advanced config defines a location, see
+ *                                                 advancedDefinesLocation()
  * @returns {Object} a copy with advanced_config, locations, npm_snippets_location, npm_snippets_blocked and
  *          npm_snippets ({applied, missing, unplaced, blocked}: blocked = the host's missing and unplaced names,
  *          empty unless the whole host is blocked) set
@@ -333,25 +356,14 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 	out.advanced_config = appendLines(host.advanced_config, serverLines);
 
 	const hostLocationNames = hostNames.filter((name) => snippets.has(name) && hasPart(snippets.get(name), "location"));
-	// the custom location at `/` that takes the place of the generated one, see generateConfig()
-	const rootIndex = locations.findIndex(
-		(loc) => loc && loc.enabled !== false && parseLocationPath(loc.path).normalised === "/",
-	);
-	let placed = false;
-	out.locations = locations.map((loc, index) => {
+	out.locations = locations.map((loc) => {
 		if (!loc || typeof loc !== "object") {
 			return loc;
 		}
 		const all = normaliseSnippetList(loc.snippets);
 		const names = all.filter((name) => known(name));
 		const absent = loc.enabled === false ? [] : all.filter((name) => !names.includes(name));
-		const merged =
-			index === rootIndex
-				? [...hostLocationNames, ...names.filter((n) => !hostLocationNames.includes(n))]
-				: names;
-		if (index === rootIndex && hostLocationNames.length) {
-			placed = true;
-		}
+		const merged = [...hostLocationNames, ...names.filter((n) => !hostLocationNames.includes(n))];
 		const lines = merged
 			.filter((name) => hasPart(snippets.get(name), "location"))
 			.map((name) => includeLine(name, "location"));
@@ -365,13 +377,8 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		return Object.keys(changes).length ? Object.assign({}, loc, changes) : loc;
 	});
 
-	let mainLines = [];
-	if (rootIndex === -1 && !opts.advancedHasDefaultLocation) {
-		mainLines = hostLocationNames.map((name) => includeLine(name, "location"));
-		placed = hostLocationNames.length > 0;
-	}
-	out.npm_snippets_location = mainLines.length ? `${mainLines.join("\n    ")}` : "";
-	const unplaced = placed ? [] : hostLocationNames;
+	const unplaced = opts.advancedHasLocation ? hostLocationNames : [];
+	out.npm_snippets_location = hostLocationNames.map((name) => includeLine(name, "location")).join("\n    ");
 	const blocked = [...hostNames.filter((name) => !snippets.has(name)), ...unplaced];
 	out.npm_snippets_blocked = blocked.length > 0;
 	out.npm_snippets = {
@@ -382,6 +389,207 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 	};
 	out.npm_snippets_expanded = true;
 	return out;
+};
+
+/**
+ * The key nginx tells locations apart by: `/x` and `^~ /x` are the same prefix location (nginx refuses both in one
+ * server, "duplicate location"), `/x` and `/x/` are two different ones, as are `= /x` and `/x`. Regex locations
+ * are told apart by modifier (`~` or `~*`) and pattern, named ones by name.
+ *
+ * @param   {String} path
+ * @returns {String}
+ */
+const locationKey = (path) => {
+	const parsed = parseLocationPath(path);
+	if (parsed.isRegex) {
+		return `${parsed.modifier} ${parsed.uri}`;
+	}
+	if (parsed.isNamed) {
+		return `named ${parsed.uri}`;
+	}
+	return `${parsed.isExact ? "=" : "prefix"} ${parsed.unquoted}`;
+};
+
+/**
+ * For a user who isn't an admin, the custom locations of a host save must keep the snippets of the saved ones
+ * (only admins put snippets on locations or take them off, see internalHost.assertSnippetsUnchanged()):
+ *
+ * - each incoming location is matched to a saved one by locationKey() (the n-th location with a key to the n-th
+ *   saved one with it). Its snippets must be those of its match (none without a match); omitted, they are kept.
+ * - a saved location with snippets must stay: not deleted, not renamed (a new key), not switched off. So
+ *   snippets can't move from one location to another either.
+ * - no new location (a new key, or a location switched on again) may take requests away from an enabled
+ *   location with snippets: no regex location, and no prefix or exact location within the path of a protected
+ *   prefix location (`/admin/x`, `/adminx` or `= /admin` next to `/admin`). When a protected location is a regex
+ *   one, no new location at all except named ones, no change of modifier (`/x` to `^~ /x`), and the order of the
+ *   regex locations (the first matching one wins) must stay.
+ *
+ * The host's own snippets need none of this: they apply to every location, see expandHostSnippets().
+ *
+ * @param   {Array} locations  incoming; omitted snippets are filled in
+ * @param   {Array} [saved]    the host's saved locations
+ * @returns {String|null} why the change is refused (changed, removed, disabled, shadowed), null when allowed
+ */
+const checkLocationSnippetChange = (locations, saved) => {
+	const existing = Array.isArray(saved) ? saved : [];
+	const incoming = Array.isArray(locations) ? locations : [];
+	const enabled = (loc) => loc?.enabled !== false;
+	const names = (loc) => normaliseSnippetList(loc?.snippets);
+	const keyed = new Map();
+	existing.forEach((loc, j) => {
+		const key = locationKey(loc?.path);
+		keyed.set(key, [...(keyed.get(key) || []), j]);
+	});
+	const seen = new Map();
+	const match = incoming.map((loc) => {
+		const key = locationKey(loc?.path);
+		const n = seen.get(key) || 0;
+		seen.set(key, n + 1);
+		const j = (keyed.get(key) || [])[n];
+		return typeof j === "number" ? j : -1;
+	});
+
+	for (const [i, loc] of incoming.entries()) {
+		const expected = match[i] === -1 ? [] : names(existing[match[i]]);
+		if (typeof loc.snippets === "undefined") {
+			loc.snippets = [...expected];
+		} else if (names(loc).join(",") !== expected.join(",")) {
+			return "changed";
+		}
+	}
+	const kept = new Set(match.filter((j) => j !== -1));
+	for (const [j, loc] of existing.entries()) {
+		if (names(loc).length && !kept.has(j)) {
+			return "removed";
+		}
+	}
+	for (const [i, loc] of incoming.entries()) {
+		const old = match[i] === -1 ? null : existing[match[i]];
+		if (old && names(old).length && enabled(old) && !enabled(loc)) {
+			return "disabled";
+		}
+	}
+
+	const protectedLocations = existing
+		.filter((loc) => enabled(loc) && names(loc).length)
+		.map((loc) => parseLocationPath(loc.path));
+	if (!protectedLocations.length) {
+		return null;
+	}
+	const regexProtected = protectedLocations.some((p) => p.isRegex);
+	const prefixes = protectedLocations.filter((p) => !p.isRegex && !p.isNamed && !p.isExact).map((p) => p.unquoted);
+	for (const [i, loc] of incoming.entries()) {
+		if (!enabled(loc)) {
+			continue;
+		}
+		const parsed = parseLocationPath(loc.path);
+		const old = match[i] === -1 ? null : existing[match[i]];
+		if (old && enabled(old)) {
+			if (regexProtected && parseLocationPath(old.path).modifier !== parsed.modifier) {
+				return "shadowed";
+			}
+			continue;
+		}
+		if (parsed.isNamed) {
+			continue;
+		}
+		if (regexProtected) {
+			return "shadowed";
+		}
+		if (parsed.isRegex && prefixes.length) {
+			return "shadowed";
+		}
+		if (!parsed.isRegex && prefixes.some((prefix) => parsed.unquoted.startsWith(prefix))) {
+			return "shadowed";
+		}
+	}
+	if (regexProtected) {
+		const order = (list) =>
+			list
+				.filter((loc) => enabled(loc) && parseLocationPath(loc?.path).isRegex)
+				.map((loc) => locationKey(loc.path));
+		if (order(incoming).join("\n") !== order(existing).join("\n")) {
+			return "shadowed";
+		}
+	}
+	return null;
+};
+
+/**
+ * The locations a snippet's server part defines at its top level, eg. the internal location an auth_request goes
+ * to (`location /internal/authelia/authz`), as parseLocationPath() reads their paths.
+ *
+ * @param   {String} text  a server part
+ * @returns {Array<Object>}
+ */
+const serverPartLocations = (text) =>
+	scanNginxConfig(`${text ?? ""}`)
+		.statements.filter((st) => st.depth === 0 && st.end === "{" && st.tokens[0] === "location")
+		.map((st) => parseLocationPath(st.tokens.slice(1).join(" ")));
+
+/**
+ * For a user who isn't an admin: a new custom location must not catch the requests that go to a location of the
+ * host's snippets' server parts. Above all the auth_request subrequest: a regex location `~ ^/` is chosen over the
+ * prefix location `/internal/authelia/authz` and would answer it with 200 from any upstream, so every request
+ * would pass. Refused, for a location with a new key (see checkLocationSnippetChange()) that is switched on:
+ *
+ * - a regex location (it may match any URI under those locations)
+ * - a prefix or exact location within the path of one of them (`/outpost.goauthentik.io/auth`, `= /internal/x`)
+ * - when one of them is a regex location: any exact or `^~` location, and a modifier changed to `^~`
+ *
+ * Named locations can't catch requests. An admin's own regex locations are left alone: snippets should define
+ * their internal locations with `^~` (see the docs), which no regex location can take over.
+ *
+ * @param   {Array} locations    incoming
+ * @param   {Array} [saved]      the host's saved locations
+ * @param   {Array<Object>} serverLocations  serverPartLocations() of the snippets the host uses
+ * @returns {String|null} "shadowed" when refused
+ */
+const checkServerLocationShadowing = (locations, saved, serverLocations) => {
+	const targets = (serverLocations || []).filter((p) => p.uri && !p.isNamed);
+	if (!targets.length) {
+		return null;
+	}
+	const existing = Array.isArray(saved) ? saved : [];
+	const incoming = Array.isArray(locations) ? locations : [];
+	const enabled = (loc) => loc?.enabled !== false;
+	const regexTarget = targets.some((p) => p.isRegex);
+	const prefixes = targets.filter((p) => !p.isRegex).map((p) => p.unquoted);
+	const keyed = new Map();
+	for (const loc of existing) {
+		const key = locationKey(loc?.path);
+		keyed.set(key, [...(keyed.get(key) || []), loc]);
+	}
+	const seen = new Map();
+	for (const loc of incoming) {
+		const key = locationKey(loc?.path);
+		const n = seen.get(key) || 0;
+		seen.set(key, n + 1);
+		const old = (keyed.get(key) || [])[n];
+		if (!enabled(loc)) {
+			continue;
+		}
+		const parsed = parseLocationPath(loc.path);
+		if (old && enabled(old)) {
+			if (regexTarget && parsed.modifier === "^~" && parseLocationPath(old.path).modifier !== "^~") {
+				return "shadowed";
+			}
+			continue;
+		}
+		if (parsed.isNamed) {
+			continue;
+		}
+		if (parsed.isRegex) {
+			return "shadowed";
+		}
+		if (regexTarget && (parsed.isExact || parsed.modifier === "^~")) {
+			return "shadowed";
+		}
+		if (prefixes.some((prefix) => parsed.unquoted.startsWith(prefix))) {
+			return "shadowed";
+		}
+	}
+	return null;
 };
 
 /**
@@ -401,12 +609,16 @@ const snippetNamesOfHost = (host) => {
 };
 
 export {
+	advancedDefinesLocation,
 	checkLabelAdvancedConfig,
+	checkLocationSnippetChange,
+	checkServerLocationShadowing,
 	checkSnippetPart,
 	expandHostSnippets,
 	includeLine,
 	isValidSnippetName,
 	LABEL_DIRECTIVES,
+	locationKey,
 	MAX_LABEL_CONFIG_BYTES,
 	MAX_PART_LENGTH,
 	MAX_SNIPPETS_PER_LIST,
@@ -414,6 +626,7 @@ export {
 	normaliseSnippetList,
 	PARTS,
 	sameSnippetList,
+	serverPartLocations,
 	SNIPPETS_DIR,
 	snippetFile,
 	snippetNamesOfHost,

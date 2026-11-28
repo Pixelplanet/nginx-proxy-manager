@@ -1233,7 +1233,7 @@
 		"defaultMessage": "Trechos"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Toda requisição a este host recebe 503: o trecho {names} dele não existe ou a parte do local dele não se aplica em lugar nenhum. Crie o trecho novamente ou remova-o do host."
+		"defaultMessage": "Toda requisição a este host recebe 503: o trecho {names} dele não existe, ou a parte do local dele não consegue cobrir o host porque a configuração avançada define suas próprias locations. Crie o trecho novamente, mova essas locations para locais personalizados ou remova o trecho do host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Ele é usado por {count} {count, plural, =1 {proxy host} other {proxy hosts}}: só pode ser excluído quando nenhum host o usar."
@@ -1242,7 +1242,7 @@
 		"defaultMessage": "Descrição"
 	},
 	"snippets.host-hint": {
-		"defaultMessage": "A parte do servidor vai para o bloco server do host, a parte do local para a location principal (/)."
+		"defaultMessage": "A parte do servidor vai para o bloco server do host, a parte do local para cada location do host (a location principal, cada local personalizado e as locations de assets em cache)."
 	},
 	"snippets.in-use": {
 		"defaultMessage": "Este trecho é usado por proxy hosts: remova-o desses hosts primeiro"
@@ -1263,7 +1263,7 @@
 		"defaultMessage": "Parte do local"
 	},
 	"snippets.location-config.hint": {
-		"defaultMessage": "Incluída em cada location que usa o trecho: a location principal do host para os trechos do host, um local personalizado para os seus. Por exemplo, auth_request e os cabeçalhos a repassar."
+		"defaultMessage": "Incluída em cada location que usa o trecho: cada location do host para os trechos do host, um local personalizado para os seus. Por exemplo, auth_request e os cabeçalhos a repassar."
 	},
 	"snippets.location-hint": {
 		"defaultMessage": "A parte do local vai para esta location, a parte do servidor para o bloco server do host."
@@ -1311,16 +1311,16 @@
 		"defaultMessage": "Um dos trechos selecionados não existe (mais)"
 	},
 	"snippets.unplaced": {
-		"defaultMessage": "A parte do local de {names} não se aplica em lugar nenhum: a configuração avançada define sua própria location /."
+		"defaultMessage": "A parte do local de {names} não consegue cobrir o host inteiro: a configuração avançada define suas próprias locations."
 	},
 	"snippets.unplaced-hosts": {
-		"defaultMessage": "A parte do local não se aplicaria em lugar nenhum em um host que usa o trecho (a configuração avançada dele define sua própria location /): use um local personalizado em / nele ou remova primeiro o trecho desse host."
+		"defaultMessage": "A parte do local não consegue cobrir um host que usa o trecho (a configuração avançada dele define suas próprias locations): mova-as para locais personalizados nele ou remova primeiro o trecho desse host."
 	},
 	"snippets.unplaced-hosts-list": {
-		"defaultMessage": "A parte do local não se aplicaria em lugar nenhum em {hosts} (a configuração avançada define sua própria location /): use um local personalizado em / nele ou remova o trecho primeiro."
+		"defaultMessage": "A parte do local não consegue cobrir {hosts} (a configuração avançada define suas próprias locations): mova-as para locais personalizados nele ou remova o trecho primeiro."
 	},
 	"snippets.unplaced-refused": {
-		"defaultMessage": "A parte do local dos trechos do host não se aplicaria em lugar nenhum: a configuração avançada define sua própria location /. Use um local personalizado em / ou remova os trechos do host."
+		"defaultMessage": "A parte do local dos trechos do host não consegue cobrir o host inteiro: a configuração avançada define suas próprias locations. Mova-as para locais personalizados ou remova os trechos do host."
 	},
 	"snippets.used-by": {
 		"defaultMessage": "Usado por {count} {count, plural, =1 {proxy host} other {proxy hosts}}. Ao salvar, o nginx verifica a alteração em cada um deles."

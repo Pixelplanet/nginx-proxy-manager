@@ -307,19 +307,17 @@ describe("create, update, delete", () => {
 		assert.deepEqual(meta.nginx_snippets, { applied: ["authelia"], missing: [], unplaced: [], blocked: [] });
 	});
 
-	it("refuses a location part that would apply nowhere in a host that uses the snippet", async () => {
+	it("refuses a location part that can't cover a host that uses the snippet", async () => {
 		const row = await internalSnippet.create(access, { name: "srv", server_config: "client_max_body_size 2m;" });
 		// saved before such hosts were refused: its own location / in the advanced config
 		const id = await insertHost({ snippets: ["srv"], advanced_config: "location / {\n  return 204;\n}" });
 		await writeHostConfig(id);
 		const before = file(`/data/nginx/proxy_host/${id}.conf`);
 		reloads = 0;
-		const err = await internalSnippet
-			.update(access, { id: row.id, location_config: "proxy_set_header A 1;" })
-			.then(
-				() => null,
-				(e) => e,
-			);
+		const err = await internalSnippet.update(access, { id: row.id, location_config: "proxy_set_header A 1;" }).then(
+			() => null,
+			(e) => e,
+		);
 		assert.ok(err instanceof errs.ValidationError, err?.message);
 		assert.equal(err.message_i18n, "snippets.unplaced-hosts");
 		assert.equal(err.details.kind, "snippet_unplaced");
@@ -334,7 +332,7 @@ describe("create, update, delete", () => {
 		// the same for a test
 		await assert.rejects(
 			internalSnippet.test(access, { id: row.id, location_config: "proxy_set_header A 1;" }),
-			/would apply nowhere/,
+			/can't cover/,
 		);
 		await db("proxy_host").where("id", id).update({ is_deleted: 1 });
 	});
@@ -447,6 +445,41 @@ describe("rendered host configs", () => {
 		assert.equal(text.split(locationInclude).length - 1, 1);
 	});
 
+	it("puts the host's location part into every custom location, also regex, exact and named ones", async () => {
+		const paths = ["/api", "~ ^/", "^~ /static", "= /", "@fallback", "/admin"];
+		const id = await insertHost({
+			snippets: ["authelia"],
+			locations: paths.map((p) => loc(p, p === "/admin" ? { snippets: ["authelia"] } : {})),
+		});
+		const text = await writeHostConfig(id);
+		for (const path of paths) {
+			const block = statementsIn(text, `location ${path} {`);
+			// once, also where the location has the snippet itself
+			assert.equal(block.split(locationInclude).length - 1, 1, block);
+		}
+		assert.ok(statementsIn(text, "location / {").includes(locationInclude));
+		assert.equal(text.split(serverInclude).length - 1, 1);
+	});
+
+	it("covers the cached assets of the host and of its custom locations, also with a custom location at /", async () => {
+		for (const paths of [["/"], ["/", "/api"], ["/api"], ["~ ^/"]]) {
+			const id = await insertHost({
+				snippets: ["authelia"],
+				caching_enabled: 1,
+				locations: paths.map((p) => loc(p)),
+			});
+			const text = await writeHostConfig(id);
+			// no plain asset location at server level that would serve *.js past the auth_request
+			assert.ok(!text.includes("include conf.d/include/assets.conf;"), text);
+			const assets = statementsIn(text, "location ~* ^.*\\.(css|js");
+			assert.ok(assets.includes(locationInclude), assets);
+			for (const path of paths) {
+				const block = statementsIn(text, `location ${path} {`);
+				assert.ok(block.includes(locationInclude), block);
+			}
+		}
+	});
+
 	// the server-level statements before the first location or include of the advanced config
 	const blockStatement = (text) => {
 		const start = text.indexOf("# npm: a snippet this host uses is missing");
@@ -495,7 +528,11 @@ describe("rendered host configs", () => {
 	it("replaces a custom location with a missing snippet by a 503 stub, the others are served", async () => {
 		const id = await insertHost({
 			snippets: [],
-			locations: [loc("/admin", { snippets: ["ghost", "authelia"] }), loc("/public"), loc("/off", { enabled: false, snippets: ["ghost"] })],
+			locations: [
+				loc("/admin", { snippets: ["ghost", "authelia"] }),
+				loc("/public"),
+				loc("/off", { enabled: false, snippets: ["ghost"] }),
+			],
 		});
 		const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), { reload: false });
 		const text = file(`/data/nginx/proxy_host/${id}.conf`);
@@ -511,7 +548,8 @@ describe("rendered host configs", () => {
 			mode: null,
 			code: "missing_snippet",
 			params: { names: "ghost" },
-			message: "Not served (503): it uses the snippet ghost, which doesn't exist (any more). Create the snippet again or take it off the location.",
+			message:
+				"Not served (503): it uses the snippet ghost, which doesn't exist (any more). Create the snippet again or take it off the location.",
 		});
 		assert.equal(meta.nginx_locations[1].status, "ok");
 		assert.equal(meta.nginx_locations[2].status, "disabled");
@@ -525,14 +563,52 @@ describe("rendered host configs", () => {
 		assert.match(blockStatement(text) || "", /return 503;/);
 	});
 
+	it("blocks a host whose advanced config defines any location next to the host's snippets", async () => {
+		for (const advanced of [
+			"location /x {\n  return 204;\n}",
+			"location ~ ^/ { return 204; }",
+			"location @n { return 204; }",
+		]) {
+			const id = await insertHost({ snippets: ["authelia"], advanced_config: advanced, locations: [loc("/")] });
+			const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), {
+				reload: false,
+			});
+			assert.match(blockStatement(file(`/data/nginx/proxy_host/${id}.conf`)) || "", /return 503;/, advanced);
+			assert.deepEqual(meta.nginx_snippets.unplaced, ["authelia"]);
+		}
+		// a location in a file the advanced config includes
+		fs.mkdirSync("/data/nginx/custom", { recursive: true });
+		fs.writeFileSync("/data/nginx/custom/locs.conf", "location /hidden { return 204; }\n");
+		const id = await insertHost({
+			snippets: ["authelia"],
+			advanced_config: "include /data/nginx/custom/locs.conf;",
+		});
+		assert.match(blockStatement(await writeHostConfig(id)) || "", /return 503;/);
+		// a snippet without a location part, or one on a location only, is not affected
+		const other = await insertHost({
+			advanced_config: "location /x { return 204; }",
+			locations: [loc("/a", { snippets: ["authelia"] })],
+		});
+		assert.equal(blockStatement(await writeHostConfig(other)), null);
+	});
+
 	it("doesn't leave out a location with snippets that nginx rejects even as a stub: the host fails instead", () => {
 		const host = { locations: [loc("/admin", { snippets: ["authelia"] }), loc("/plain")] };
 		const parsed = { message: "duplicate location", file: null, line: null, output: "" };
 		const stubbed = (index, code = "rejected") => ({ index, status: "quarantined", stub: true, code, mode: null });
-		assert.equal(internalNginx.quarantineLocation(stubbed(0), host, parsed, () => null), false);
-		assert.equal(internalNginx.quarantineLocation(stubbed(1, "missing_snippet"), host, parsed, () => null), false);
+		assert.equal(
+			internalNginx.quarantineLocation(stubbed(0), host, parsed, () => null),
+			false,
+		);
+		assert.equal(
+			internalNginx.quarantineLocation(stubbed(1, "missing_snippet"), host, parsed, () => null),
+			false,
+		);
 		const plain = stubbed(1);
-		assert.equal(internalNginx.quarantineLocation(plain, host, parsed, () => null), true);
+		assert.equal(
+			internalNginx.quarantineLocation(plain, host, parsed, () => null),
+			true,
+		);
 		assert.equal(plain.code, "omitted");
 	});
 });
@@ -549,6 +625,13 @@ describe("snippets on hosts are admin only", () => {
 	after(() => {
 		internalNginx.configure = real.configure;
 	});
+
+	const statementsOf = (text, open) => {
+		const start = text.indexOf(open);
+		assert.notEqual(start, -1, `${open} not in:\n${text}`);
+		const indent = text.slice(text.lastIndexOf("\n", start) + 1, start);
+		return text.slice(start, text.indexOf(`\n${indent}}`, start));
+	};
 
 	const payload = (extra = {}) => ({
 		domain_names: [`new${nextHostId++}.example.com`],
@@ -579,7 +662,7 @@ describe("snippets on hosts are admin only", () => {
 		);
 	});
 
-	it("refuses host snippets whose location part would apply nowhere (the advanced config's own location /)", async () => {
+	it("refuses host snippets whose location part can't cover the host (locations in the advanced config)", async () => {
 		const own = "location / {\n  return 204;\n}";
 		const err = await internalProxyHost
 			.create(access, payload({ snippets: ["authelia"], advanced_config: own }))
@@ -589,7 +672,15 @@ describe("snippets on hosts are admin only", () => {
 			);
 		assert.ok(err instanceof errs.ValidationError, err?.message);
 		assert.equal(err.message_i18n, "snippets.unplaced-refused");
-		assert.match(err.message, /authelia would apply nowhere/);
+		assert.match(err.message, /authelia can't cover the whole host/);
+		// any location of the advanced config, not only location /
+		await assert.rejects(
+			internalProxyHost.create(
+				access,
+				payload({ snippets: ["authelia"], advanced_config: "location /internal-api { proxy_pass http://x; }" }),
+			),
+			/can't cover/,
+		);
 		// on a location instead, or with a snippet without a location part, it applies
 		await internalProxyHost.create(
 			access,
@@ -598,12 +689,12 @@ describe("snippets on hosts are admin only", () => {
 		const internalHostTest = await load("internal/host-test.js");
 		await assert.rejects(
 			internalHostTest.test(access, "proxy_host", payload({ snippets: ["authelia"], advanced_config: own })),
-			/would apply nowhere/,
+			/can't cover/,
 		);
 
 		// a host saved like that before: an admin has to resolve it, a user who can't change it may still save
 		const id = await insertHost({ snippets: ["authelia"], advanced_config: own });
-		await assert.rejects(internalProxyHost.update(access, { id, forward_port: 8091 }), /would apply nowhere/);
+		await assert.rejects(internalProxyHost.update(access, { id, forward_port: 8091 }), /can't cover/);
 		await internalProxyHost.update(userAccess(), { id, forward_port: 8092 });
 		assert.equal((await hostRow(id)).forward_port, 8092);
 		await internalProxyHost.update(access, { id, advanced_config: "" });
@@ -629,22 +720,23 @@ describe("snippets on hosts are admin only", () => {
 		assert.deepEqual(saved.snippets, ["authelia"]);
 		assert.deepEqual(saved.locations[0].snippets, ["authelia"]);
 		assert.equal(saved.forward_port, 8090);
-		// sent back unchanged, also on a renamed location
+		// sent back unchanged, also with another modifier (the same nginx location)
 		await internalProxyHost.update(user, {
 			id,
 			snippets: ["authelia"],
-			locations: [loc("/admin2", { snippets: ["authelia"] })],
+			locations: [loc("^~ /admin", { snippets: ["authelia"] })],
 		});
 		saved = await hostRow(id);
-		assert.equal(saved.locations[0].path, "/admin2");
+		assert.equal(saved.locations[0].path, "^~ /admin");
 		assert.deepEqual(saved.locations[0].snippets, ["authelia"]);
 
 		for (const change of [
 			{ snippets: [] },
 			{ snippets: ["authelia", "other"] },
-			{ locations: [loc("/admin2", { snippets: [] })] },
-			{ locations: [loc("/admin2", { snippets: ["authelia"] }), loc("/copy", { snippets: ["authelia"] })] },
-			{ locations: [loc("/admin2", { snippets: ["authelia"] }), loc("/new", { snippets: ["headers"] })] },
+			{ locations: [loc("/admin", { snippets: [] })] },
+			{ locations: [loc("/admin2", { snippets: ["authelia"] })] },
+			{ locations: [loc("/admin", { snippets: ["authelia"] }), loc("/copy", { snippets: ["authelia"] })] },
+			{ locations: [loc("/admin", { snippets: ["authelia"] }), loc("/new", { snippets: ["headers"] })] },
 		]) {
 			await assert.rejects(
 				internalProxyHost.update(user, { id, ...change }),
@@ -655,6 +747,99 @@ describe("snippets on hosts are admin only", () => {
 		saved = await hostRow(id);
 		assert.deepEqual(saved.snippets, ["authelia"]);
 		assert.deepEqual(saved.locations[0].snippets, ["authelia"]);
+	});
+
+	// the bypasses a security review found (an admin protected /admin; a user who isn't an admin edits the host)
+	it("keeps a location's snippet when a user rewrites the path as '^~ /admin', '/admin/' or '= /admin'", async () => {
+		const user = userAccess();
+		for (const path of ["^~ /admin", "/admin/", "= /admin", "~ ^/admin"]) {
+			const id = await insertHost({ locations: [loc("/admin", { snippets: ["authelia"] })] });
+			await assert.rejects(
+				internalProxyHost.update(user, { id, locations: [loc(path, { snippets: [] })] }),
+				errs.PermissionError,
+				path,
+			);
+			const saved = await hostRow(id);
+			assert.deepEqual(
+				saved.locations.map((l) => [l.path, l.snippets]),
+				[["/admin", ["authelia"]]],
+			);
+			assert.ok((await writeHostConfig(id)).includes("authelia.location.conf"), path);
+		}
+		// '^~ /admin' without sending snippets keeps them
+		const id = await insertHost({ locations: [loc("/admin", { snippets: ["authelia"] })] });
+		await internalProxyHost.update(user, { id, locations: [loc("^~ /admin")] });
+		assert.deepEqual((await hostRow(id)).locations[0].snippets, ["authelia"]);
+		assert.ok(statementsOf(await writeHostConfig(id), "location ^~ /admin {").includes("authelia.location.conf"));
+	});
+
+	it("refuses deleting, switching off or shadowing a location with snippets for users who aren't admins", async () => {
+		const user = userAccess();
+		const id = await insertHost({ locations: [loc("/admin", { snippets: ["authelia"] }), loc("/blog")] });
+		const keep = loc("/admin", { snippets: ["authelia"] });
+		for (const locations of [
+			[loc("/blog")],
+			[],
+			[loc("/admin", { snippets: ["authelia"], enabled: false }), loc("/blog")],
+			[keep, loc("/blog"), loc("~ ^/admin")],
+			[keep, loc("/blog"), loc("/admin/settings")],
+			[keep, loc("/admin/x")],
+		]) {
+			await assert.rejects(
+				internalProxyHost.update(user, { id, locations }),
+				errs.PermissionError,
+				JSON.stringify(locations.map((l) => l.path)),
+			);
+		}
+		// unrelated changes are fine
+		await internalProxyHost.update(user, { id, locations: [keep, loc("/shop")] });
+		assert.deepEqual(
+			(await hostRow(id)).locations.map((l) => [l.path, l.snippets]),
+			[
+				["/admin", ["authelia"]],
+				["/shop", []],
+			],
+		);
+	});
+
+	it("protects every location of a host with host snippets, also ones a user adds", async () => {
+		const user = userAccess();
+		for (const path of ["= /", "^~ /", "/", "/api", "@named"]) {
+			const id = await insertHost({ snippets: ["authelia"], locations: [loc("/admin-api")] });
+			await internalProxyHost.update(user, {
+				id,
+				locations: [loc("/admin-api"), loc(path, { forward_port: 8080 })],
+			});
+			const text = await writeHostConfig(id);
+			for (const p of ["/admin-api", path]) {
+				assert.ok(statementsOf(text, `location ${p} {`).includes("authelia.location.conf"), `${path}: ${p}`);
+			}
+		}
+	});
+
+	it("refuses a user's location that would catch the auth subrequest to a snippet's internal location", async () => {
+		const user = userAccess();
+		const id = await insertHost({ snippets: ["authelia"], locations: [loc("/a")] });
+		for (const path of ["~ ^/", "~* /authz$", "= /internal/authelia/authz", "/internal/authelia/authz/x"]) {
+			await assert.rejects(
+				internalProxyHost.update(user, { id, locations: [loc("/a"), loc(path)] }),
+				errs.PermissionError,
+				path,
+			);
+		}
+		// also on a host where only a custom location uses the snippet
+		const other = await insertHost({ locations: [loc("/admin", { snippets: ["authelia"] })] });
+		await assert.rejects(
+			internalProxyHost.update(user, {
+				id: other,
+				locations: [loc("/admin", { snippets: ["authelia"] }), loc("= /internal/authelia/authz")],
+			}),
+			errs.PermissionError,
+		);
+		// admins may (their snippets should use ^~ for the internal location, see the docs)
+		await internalProxyHost.update(access, { id, locations: [loc("/a"), loc("~ ^/")] });
+		// the user may keep the admin's regex location
+		await internalProxyHost.update(user, { id, locations: [loc("/a"), loc("~ ^/")] });
 	});
 
 	it("applies the same rules to a config test", async () => {

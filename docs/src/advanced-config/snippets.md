@@ -11,7 +11,7 @@ protected app needs the same `auth_request` lines, and changing them in one plac
 
 Snippets are managed under **Hosts > Snippets**. Only administrators can see that page, create or change
 snippets, or put them on hosts. Other users can still edit a host that uses snippets: its snippets stay as
-they are.
+they are (see [Users who aren't administrators](#users-who-aren-t-administrators)).
 
 ## The two parts of a snippet
 
@@ -24,17 +24,47 @@ SSO setups need configuration in two places, so a snippet has two parts. Either 
 
 Where the location part goes:
 
-- **Snippets of a host** (Details tab of the host): the host's main location. That is the generated
-  `location /`, or a custom location at `/` if you have one, since it takes the place of the generated one.
-  With **Cache Assets** on, the asset location (`*.css`, `*.js`, images, fonts) gets it as well, so assets
-  can't be fetched past the login.
-- **Snippets of a custom location** (on its card in the Custom Locations tab): that location, including its
-  cached asset copy.
+- **Snippets of a host** (Details tab of the host) apply to the **whole host**: the generated `location /`,
+  every custom location (also regex locations like `~ ^/api` and named ones like `@fallback`) and, with
+  **Cache Assets** on, the asset locations (`*.css`, `*.js`, images, fonts) of the host and of each custom
+  location, so nothing on the host can be fetched past the login. A custom location that also has the snippet
+  itself gets it once.
+- **Snippets of a custom location** (on its card in the Custom Locations tab): that location only, including
+  its cached asset copy. Use them to protect only part of a host, for example `/admin`.
 
-If the host's own advanced configuration defines `location /`, the location parts of the host's snippets
-would apply nowhere, so such a save is refused, and so is a change to a snippet that would add a location
-part to such a host. Use a custom location at `/` instead of the one in the advanced configuration (it gets
-the host's snippets), or take the snippet off the host.
+Write the internal locations of a server part (the one the `auth_request` goes to) with `^~`, as in the
+examples below: `location ^~ /internal/authelia/authz { internal; ... }`. Without it, a regex custom location of
+the host such as `~ ^/` is chosen for the auth subrequest as well, answers it with 200 and lets every request
+through.
+
+To leave part of a host unprotected (for example an API that uses tokens), put the snippet on the custom
+locations to protect instead of on the host, or serve that part from a host of its own.
+
+Locations written into the host's own advanced configuration (`location /x { ... }`, also in a file it
+includes) can't get the host's snippets: requests to them would bypass the snippets. So a host whose advanced
+configuration defines any location can't have snippets with a location part: such a save is refused, and so is
+a change to a snippet that would add a location part to such a host. Move those locations to custom locations
+(they get the host's snippets), or take the snippet off the host.
+
+## Users who aren't administrators
+
+Users who may edit a host but aren't administrators can't put snippets on it or take them off. Their changes
+also can't take requests away from a snippet:
+
+- The host's snippets cover every location, also ones they add.
+- A custom location with its own snippets can't be deleted, renamed or switched off, and its snippets can't
+  be moved to another location. Locations are compared as nginx tells them apart: `/admin` and `^~ /admin`
+  are the same location (changing the modifier is fine), `/admin` and `/admin/` are two different ones, so
+  that change is a rename. Its other settings (forward host, port, ...) can be changed.
+- No location may be added that would get requests meant for a location with its own snippets: no regex
+  location, and no location within its path (`/admin/x`, `/adminx` or `= /admin` next to `/admin`). When the
+  protected location is a regex location, no location can be added at all (except named ones), the regex
+  locations can't be reordered and no modifier can change.
+- No location may be added that would get the requests for a location of the snippets' server parts (the auth
+  subrequest): on a host that uses such a snippet, no regex location, and no location within the path of one
+  (`= /internal/authelia/authz`, `/outpost.goauthentik.io/auth`). Named locations are always fine.
+
+A location that was already there (added by an administrator) stays as it is.
 
 ## A snippet that is gone: nothing is served without it
 
@@ -50,15 +80,15 @@ when the database is edited by hand or a backup is restored without it. The next
 - **A snippet of a custom location is missing**: that location answers **503** (it is quarantined like a
   location nginx rejects, so requests don't fall through to another location), the rest of the host is
   served. The location's status says which snippet is missing.
-- The same applies to a host that was saved with the location part of its snippets applying nowhere
-  (before such saves were refused): the whole host answers 503.
+- The same applies to a host whose snippets' location parts can't cover it (its advanced configuration
+  defines locations, see above), for example after an upgrade: the whole host answers 503.
 
 To fix it, create the snippet again with the same name, or (as an administrator) take the name off the host
 or location and save. Regenerating all configs (**Settings > Nginx**) lists such hosts under warnings.
 
 A custom location that uses snippets is never left out of the config: when nginx rejects even its 503
 placeholder, the host is not served (it is taken offline, a save is refused) rather than letting the
-location's requests reach the host's main location without the snippet.
+location's requests reach another location without the snippet.
 
 The parts are written to `/data/nginx/snippets/<name>.server.conf` and `/data/nginx/snippets/<name>.location.conf`
 and the host configs include them. The database is the source of truth: the files are rewritten from it
@@ -93,7 +123,7 @@ reachable from NPM as `authelia:9091` and its portal at `https://auth.example.co
 **Server part**
 
 ```nginx
-location /internal/authelia/authz {
+location ^~ /internal/authelia/authz {
     internal;
     proxy_pass http://authelia:9091/api/authz/auth-request;
     proxy_pass_request_body off;
@@ -139,7 +169,7 @@ For Authentik's embedded outpost reachable as `authentik-server:9000`:
 **Server part**
 
 ```nginx
-location /outpost.goauthentik.io {
+location ^~ /outpost.goauthentik.io {
     proxy_pass http://authentik-server:9000/outpost.goauthentik.io;
     proxy_set_header Host $host;
     proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
@@ -198,8 +228,9 @@ services:
 `POST /api/nginx/snippets/test` (admin only). Proxy hosts have a `snippets` list of names, and so does each
 entry of their `locations`. A host's `meta.nginx_snippets` shows the snippets as last rendered: `applied`,
 `missing` (names with no snippet, on the host or a location), `unplaced` (location parts of the host's
-snippets that apply nowhere) and `blocked` (the host's own missing and unplaced names: while it isn't empty
-the host answers 503). A custom location with a missing snippet has status `quarantined` and code
-`missing_snippet` in `meta.nginx_locations`, with the names in `params.names`. A snippet save that would
-leave a location part nowhere fails with 400 and `error.details.kind` `snippet_unplaced` (the hosts), a part
-that can't be saved with `snippet_part` (`part`, `code`).
+snippets that can't cover the host because its advanced configuration defines locations) and `blocked` (the
+host's own missing and unplaced names: while it isn't empty the host answers 503). A custom location with a
+missing snippet has status `quarantined` and code `missing_snippet` in `meta.nginx_locations`, with the names
+in `params.names`. A snippet save that would add a location part to such a host fails with 400 and
+`error.details.kind` `snippet_unplaced` (the hosts), a part that can't be saved with `snippet_part` (`part`,
+`code`).

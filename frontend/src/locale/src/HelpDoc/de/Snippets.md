@@ -9,14 +9,15 @@ Ein Snippet hat zwei Teile, beide optional:
 
 - **Server-Teil**: wird auf Server-Ebene jedes Hosts eingebunden, der das Snippet verwendet,
   zum Beispiel die interne Location, an die der `auth_request` geht.
-- **Location-Teil**: wird in jede Location eingebunden, die es verwendet: die Haupt-Location
-  (`/`) des Hosts für die Snippets des Hosts, eine Custom Location für die dort gewählten
-  Snippets. Zum Beispiel `auth_request`, die Weiterleitung zur Anmeldeseite und die
+- **Location-Teil**: wird in jede Location eingebunden, die es verwendet. Die Snippets des
+  Hosts gelten für den ganzen Host: die Haupt-Location, jede Custom Location (auch Regex-
+  Locations) und die Locations für gecachte Assets. Die Snippets einer Custom Location gelten
+  nur für diese. Zum Beispiel `auth_request`, die Weiterleitung zur Anmeldeseite und die
   weiterzugebenden Header.
 
 ```
 # Server-Teil
-location /internal/authelia/authz {
+location ^~ /internal/authelia/authz {
   internal;
   proxy_pass http://authelia:9091/api/authz/auth-request;
   proxy_set_header X-Original-Method $request_method;
@@ -41,6 +42,11 @@ Ohne seine Snippets wird nichts ausgeliefert. Fehlt ein Snippet, das ein Host ve
 Beispiel nachdem die Datenbank bearbeitet oder wiederhergestellt wurde), bekommt jede Anfrage an
 diesen Host 503, bis das Snippet wieder angelegt oder vom Host genommen wird; eine eigene
 Location, die es verwendet, antwortet allein mit 503. Der Status des Hosts zeigt das als Fehler.
-Definiert die erweiterte Konfiguration des Hosts eine eigene `location /`, würde der Location-Teil
-der Snippets des Hosts nirgends wirken: so ein Speichern wird abgelehnt, nutze stattdessen eine
-eigene Location unter `/`.
+Locations in der erweiterten Konfiguration des Hosts bekommen die Snippets des Hosts nicht (sie
+würden sie umgehen): so ein Speichern wird abgelehnt, nutze stattdessen Custom Locations.
+
+Benutzer, die keine Admins sind, können Snippets nicht ändern. Sie können auch eine Custom
+Location mit Snippets nicht löschen, umbenennen (`/x` und `^~ /x` sind dieselbe Location, `/x/`
+ist eine andere) oder ausschalten, und keine Location hinzufügen, die ihr Anfragen wegnimmt
+(eine Regex-Location oder eine innerhalb ihres Pfads) oder einer Location aus dem Server-Teil
+eines Snippets. Schreibe diese internen Locations mit `^~`, wie oben.

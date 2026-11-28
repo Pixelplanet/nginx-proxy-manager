@@ -46,7 +46,7 @@
 				},
 				"example": {
 					"name": "authelia",
-					"server_config": "location /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}",
+					"server_config": "location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}",
 					"location_config": "auth_request /internal/authelia/authz;\nauth_request_set $user $upstream_http_remote_user;\nproxy_set_header Remote-User $user;\nerror_page 401 =302 https://auth.example.com/?rd=$scheme://$http_host$request_uri;"
 				}
 			}
@@ -128,7 +128,7 @@
 			}
 		},
 		"400": {
-			"description": "Invalid payload or a forbidden directive (error.details kind snippet_part names the part), or a location part that would apply nowhere in a host that uses the snippet (error.details kind snippet_unplaced lists the hosts)",
+			"description": "Invalid payload or a forbidden directive (error.details kind snippet_part names the part), or a location part that can't cover a host that uses the snippet (its advanced configuration defines locations) (error.details kind snippet_unplaced lists the hosts)",
 			"content": {
 				"application/json": {
 					"schema": {

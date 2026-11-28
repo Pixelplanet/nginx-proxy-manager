@@ -1221,7 +1221,7 @@
 		"defaultMessage": "Snippets"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: sein Snippet {names} fehlt oder dessen Location-Teil wirkt nirgends. Lege das Snippet wieder an oder nimm es vom Host."
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: sein Snippet {names} fehlt, oder dessen Location-Teil kann den Host nicht abdecken, weil die erweiterte Konfiguration eigene Locations definiert. Lege das Snippet wieder an, verschiebe diese Locations in Custom Locations oder nimm das Snippet vom Host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Es wird von {count} {count, plural, =1 {Proxy Host} other {Proxy Hosts}} verwendet: es kann erst gelöscht werden, wenn kein Host es mehr verwendet."
@@ -1230,7 +1230,7 @@
 		"defaultMessage": "Beschreibung"
 	},
 	"snippets.host-hint": {
-		"defaultMessage": "Ihr Server-Teil kommt in den Server-Block des Hosts, ihr Location-Teil in seine Haupt-Location (/)."
+		"defaultMessage": "Ihr Server-Teil kommt in den Server-Block des Hosts, ihr Location-Teil in jede Location des Hosts (die Haupt-Location, jede Custom Location und die Locations für gecachte Assets)."
 	},
 	"snippets.in-use": {
 		"defaultMessage": "Dieses Snippet wird von Proxy Hosts verwendet: entferne es zuerst dort"
@@ -1251,7 +1251,7 @@
 		"defaultMessage": "Location-Teil"
 	},
 	"snippets.location-config.hint": {
-		"defaultMessage": "Wird in jede Location eingebunden, die das Snippet verwendet: die Haupt-Location des Hosts für die Snippets des Hosts, eine Custom Location für ihre eigenen. Zum Beispiel auth_request und die weiterzugebenden Header."
+		"defaultMessage": "Wird in jede Location eingebunden, die das Snippet verwendet: in jede Location des Hosts für die Snippets des Hosts, in eine Custom Location für ihre eigenen. Zum Beispiel auth_request und die weiterzugebenden Header."
 	},
 	"snippets.location-hint": {
 		"defaultMessage": "Ihr Location-Teil kommt in diese Location, ihr Server-Teil in den Server-Block des Hosts."
@@ -1299,16 +1299,16 @@
 		"defaultMessage": "Eines der gewählten Snippets gibt es nicht (mehr)"
 	},
 	"snippets.unplaced": {
-		"defaultMessage": "Der Location-Teil von {names} wirkt nirgends: die erweiterte Konfiguration definiert eine eigene location /."
+		"defaultMessage": "Der Location-Teil von {names} kann nicht den ganzen Host abdecken: die erweiterte Konfiguration definiert eigene Locations."
 	},
 	"snippets.unplaced-hosts": {
-		"defaultMessage": "Der Location-Teil würde in einem Host, der das Snippet nutzt, nirgends wirken (seine erweiterte Konfiguration definiert eine eigene location /): nutze dort eine eigene Location unter / oder nimm das Snippet zuerst von diesem Host."
+		"defaultMessage": "Der Location-Teil kann einen Host, der das Snippet verwendet, nicht abdecken (seine erweiterte Konfiguration definiert eigene Locations): verschiebe sie dort in Custom Locations oder nimm das Snippet zuerst von diesem Host."
 	},
 	"snippets.unplaced-hosts-list": {
-		"defaultMessage": "Der Location-Teil würde in {hosts} nirgends wirken (die erweiterte Konfiguration definiert eine eigene location /): nutze dort eine eigene Location unter / oder nimm das Snippet zuerst dort weg."
+		"defaultMessage": "Der Location-Teil kann {hosts} nicht abdecken (die erweiterte Konfiguration definiert eigene Locations): verschiebe sie dort in Custom Locations oder nimm das Snippet zuerst davon."
 	},
 	"snippets.unplaced-refused": {
-		"defaultMessage": "Der Location-Teil der Snippets des Hosts würde nirgends wirken: die erweiterte Konfiguration definiert eine eigene location /. Nutze stattdessen eine eigene Location unter / oder nimm die Snippets vom Host."
+		"defaultMessage": "Der Location-Teil der Snippets des Hosts kann nicht den ganzen Host abdecken: die erweiterte Konfiguration definiert eigene Locations. Verschiebe sie in Custom Locations oder nimm die Snippets vom Host."
 	},
 	"snippets.used-by": {
 		"defaultMessage": "Verwendet von {count} {count, plural, =1 {Proxy Host} other {Proxy Hosts}}. Beim Speichern prüft nginx die Änderung in jedem davon."

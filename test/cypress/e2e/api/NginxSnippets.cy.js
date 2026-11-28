@@ -223,8 +223,9 @@ describe('Nginx snippets', () => {
 			cy.task('exec', { command: `curl --noproxy '*' -s -D - -o /dev/null -H 'Host: cy-snippets.example.com' http://fullstack/` }).then((r) => {
 				expect(r.stdout).to.match(/x-cy-snippet: one/i);
 			});
+			// the host's snippets apply to every location of the host
 			cy.task('exec', { command: `curl --noproxy '*' -s -D - -o /dev/null -H 'Host: cy-snippets.example.com' http://fullstack/plain` }).then((r) => {
-				expect(r.stdout).not.to.match(/x-cy-snippet/i);
+				expect(r.stdout).to.match(/x-cy-snippet: one/i);
 			});
 			cy.task('exec', { command: `curl --noproxy '*' -s -D - -o /dev/null -H 'Host: cy-snippets.example.com' http://fullstack/other` }).then((r) => {
 				expect(r.stdout).to.match(/x-cy-snippet: one/i);
@@ -303,10 +304,10 @@ describe('Nginx snippets', () => {
 		});
 	});
 
-	it('Should refuse snippets whose location part would apply nowhere', () => {
+	it('Should refuse snippets whose location part can\'t cover the host', () => {
 		const ownRoot = 'location / {\n  return 204;\n}';
 		createSnippet({ name: 'cy-server-only', server_config: 'client_max_body_size 3m;', location_config: '' }).then((snippet) => {
-			// the advanced config defines its own location /: a location part on the host would apply nowhere
+			// the advanced config defines its own location: a location part on the host can't cover it
 			createSnippet({ name: 'cy-loc', location_config: 'add_header X-Cy-Loc 1 always;' }).then((loc) => {
 				cy.task('backendApiPost', {
 					token:         token,
@@ -416,6 +417,38 @@ describe('Nginx snippets', () => {
 					fetch('cy-sso.example.com', '/app.css', [good]).then((r) => {
 						expect(r.status).to.equal(200);
 					});
+					// a user who isn't an admin can't add a regex location (it would also catch the auth_request
+					// subrequest to the snippet's internal location), nor one inside that location
+					const app = { forward_host: 'sso-app', forward_port: 8088 };
+					for (const path of ['~ ^/', '= /internal/authelia/authz', '/internal/authelia/authz/x']) {
+						cy.task('backendApiPut', {
+							token:         userToken,
+							path:          `/api/nginx/proxy-hosts/${host.id}`,
+							data:          { locations: [location(path, app)] },
+							returnOnError: true,
+						}).then((data) => {
+							expect(data.error.code).to.equal(403);
+						});
+					}
+					// a location the user adds gets the host's snippets
+					cy.task('backendApiPut', {
+						token: userToken,
+						path:  `/api/nginx/proxy-hosts/${host.id}`,
+						data:  { locations: [location('/sub', app)] },
+					}).then((data) => {
+						expect(data.locations[0].snippets).to.deep.equal([]);
+						expect(data.meta.nginx_online).to.equal(true);
+					});
+					cy.waitUntil(() => fetch('cy-sso.example.com', '/sub/page', [good]).then((r) => r.status === 200), { timeout: 15000, interval: 500 });
+					fetch('cy-sso.example.com', '/sub/page').then((r) => {
+						expect(r.status).to.equal(302);
+					});
+					fetch('cy-sso.example.com', '/sub/x.js').then((r) => {
+						expect(r.status).to.equal(302);
+					});
+					fetch('cy-sso.example.com', '/page').then((r) => {
+						expect(r.status).to.equal(302);
+					});
 					cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
 				});
 
@@ -439,6 +472,74 @@ describe('Nginx snippets', () => {
 					fetch('cy-sso-loc.example.com', '/admin/users', [good]).then((r) => {
 						expect(r.status).to.equal(200);
 						expect(JSON.parse(r.body).headers['remote-user']).to.equal('alice');
+					});
+					// a user who isn't an admin can't take the location's snippet away: not by another spelling of
+					// the path, not by a rename, and not with a location that catches its requests first
+					const sso = { forward_host: 'sso-app', forward_port: 8088 };
+					const keep = location('/admin', { ...sso, snippets: ['cy-sso'] });
+					for (const locations of [
+						[location('^~ /admin', { ...sso, snippets: [] })],
+						[location('/admin/', sso)],
+						[],
+						[location('/admin', { ...sso, snippets: ['cy-sso'], enabled: false })],
+						[keep, location('~ ^/admin', sso)],
+						[keep, location('/admin/users', sso)],
+					]) {
+						cy.task('backendApiPut', {
+							token:         userToken,
+							path:          `/api/nginx/proxy-hosts/${host.id}`,
+							data:          { locations },
+							returnOnError: true,
+						}).then((data) => {
+							expect(data.error.code).to.equal(403);
+						});
+					}
+					// the modifier alone may change, the snippet stays
+					cy.task('backendApiPut', {
+						token: userToken,
+						path:  `/api/nginx/proxy-hosts/${host.id}`,
+						data:  { locations: [location('^~ /admin', sso)] },
+					}).then((data) => {
+						expect(data.locations[0].snippets).to.deep.equal(['cy-sso']);
+					});
+					fetch('cy-sso-loc.example.com', '/admin').then((r) => {
+						expect(r.status).to.equal(302);
+					});
+					fetch('cy-sso-loc.example.com', '/admin/users').then((r) => {
+						expect(r.status).to.equal(302);
+					});
+					cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+				});
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${snippet.id}` });
+			});
+
+			// with its internal location as `^~`, an admin's regex location can't catch the auth subrequest
+			createSnippet({
+				name:            'cy-sso-pinned',
+				server_config:   [
+					'location ^~ /internal/authelia/authz {',
+					'  internal;',
+					'  proxy_pass http://sso-auth:9091/api/authz/auth-request;',
+					'  proxy_pass_request_body off;',
+					'  proxy_set_header Content-Length "";',
+					'}',
+				].join('\n'),
+				location_config: 'auth_request /internal/authelia/authz;\nerror_page 401 =302 https://auth.example.com/;',
+			}).then((snippet) => {
+				cy.task('backendApiPost', {
+					token: token,
+					path:  '/api/nginx/proxy-hosts',
+					data:  proxyHost('cy-sso-regex.example.com', {
+						forward_host: 'sso-app',
+						forward_port: 8088,
+						snippets:     ['cy-sso-pinned'],
+						locations:    [location('~ ^/', { forward_host: 'sso-app', forward_port: 8088 })],
+					}),
+				}).then((host) => {
+					expect(host.meta.nginx_online).to.equal(true);
+					cy.waitUntil(() => fetch('cy-sso-regex.example.com', '/page').then((r) => r.status === 302), { timeout: 15000, interval: 500 });
+					fetch('cy-sso-regex.example.com', '/page', ['Cookie: authelia_session=good']).then((r) => {
+						expect(r.status).to.equal(200);
 					});
 					cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
 				});
