@@ -641,6 +641,9 @@
 	"location-check.regex_forward_path": {
 		"defaultMessage": "Um caminho de encaminhamento sem variável do nginx não pode ser usado com um location de expressão regular; use uma captura como /v1/$1, remova o caminho de encaminhamento ou use um location de prefixo."
 	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Não atendido: tiraria requisições de {path}, que um trecho protege, sem esse trecho. Dê a ele os mesmos trechos, mude o caminho ou coloque o trecho no host."
+	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "A configuração avançada deste location tem chaves desbalanceadas."
 	},
@@ -1233,7 +1236,13 @@
 		"defaultMessage": "Trechos"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Toda requisição a este host recebe 503: o trecho {names} dele não existe, ou a parte do local dele não consegue cobrir o host porque a configuração avançada define suas próprias locations. Crie o trecho novamente, mova essas locations para locais personalizados ou remova o trecho do host."
+		"defaultMessage": "Toda requisição a este host recebe 503: o trecho {names} dele não existe, a parte do local dele não consegue cobrir o host porque a configuração avançada define suas próprias locations, ou um location do host serviria requisições sem ele. Crie o trecho novamente, mova essas locations para locais personalizados ou remova o trecho do host."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "Com esta alteração o trecho não consegue proteger um host que o usa: um dos locations dele serviria requisições sem ele. Altere esses locations primeiro."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "Um location serviria requisições sem os trechos que as protegem: ele captura o location interno de um trecho ou tira requisições de um location com trechos que ele não tem. Dê a ele os mesmos trechos, mude o caminho, desative Cache de Assets para um location regex com trechos ou coloque o trecho no host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Ele é usado por {count} {count, plural, =1 {proxy host} other {proxy hosts}}: só pode ser excluído quando nenhum host o usar."
@@ -1309,6 +1318,18 @@
 	},
 	"snippets.server-config.hint": {
 		"defaultMessage": "Incluída no nível de servidor de cada host que usa o trecho, no próprio host ou em um de seus locais personalizados. Por exemplo, a location interna para onde vai um auth_request: escreva-a como location ^~ /caminho ou location = /caminho, para que nenhuma location regex do host possa capturar as requisições dela."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Toda requisição a este host recebe 503: com Cache de Assets o cache de assets serviria os assets do location regex {by} sem os trechos dele. Desative Cache de Assets, use um location de prefixo ou coloque o trecho no host."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "O location {path} responde 503: tiraria requisições de {by}, que tem trechos que ele não tem. Dê a ele os mesmos trechos ou mude o caminho."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "O location {path} foi deixado de fora: capturaria as requisições ao {by} do trecho (p. ex. a subrequisição de autenticação), e toda requisição poderia passar."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o location {path} não recebe os trechos do host."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "O nginx aceita o trecho (verificado em um host de teste{count, plural, =0 {} =1 { e no host que o usa} other { e nos # hosts que o usam}})."

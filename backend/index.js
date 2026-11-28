@@ -42,8 +42,9 @@ async function appStart() {
 					if (internalNginx.reconcileOnStartEnabled()) {
 						internalNginx.reconcile();
 					} else {
-						// no regeneration: still show the hosts offline whose config the startup check moved aside
-						internalNginx.markRejectedAtStartup();
+						// no regeneration: still show the hosts offline whose config the startup check moved aside, and
+						// regenerate those that use snippets when their config could let requests bypass them
+						internalNginx.markRejectedAtStartup().then(() => internalNginx.reconcileSnippetHosts());
 					}
 				}, RECONCILE_DELAY_MS).unref();
 

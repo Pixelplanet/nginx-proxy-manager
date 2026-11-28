@@ -3,7 +3,10 @@
 // (lib/upstream/docker.js, applyLabelPolicy() in lib/upstream/candidates.js).
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { createIncludeReader } from "../lib/nginx-includes.js";
+import { preflightLocation, prepareLocation } from "../lib/nginx-locations.js";
 import {
+	ASSET_CACHE_PATH,
 	advancedDefinesLocation,
 	checkLabelAdvancedConfig,
 	checkLocationSnippetChange,
@@ -15,13 +18,15 @@ import {
 	LABEL_DIRECTIVES,
 	locationKey,
 	locationKind,
+	nginxLocation,
 	normaliseSnippetList,
+	regexLiteralPrefix,
+	SNIPPETS_GUARD_MARKER,
 	sameSnippetList,
 	serverPartLocations,
 	snippetNamesOfHost,
 	splitLabelSnippets,
 } from "../lib/nginx-snippets.js";
-import { createIncludeReader } from "../lib/nginx-includes.js";
 import { applyLabelPolicy } from "../lib/upstream/candidates.js";
 import { containersToCandidates, parseNpmLabels } from "../lib/upstream/docker.js";
 
@@ -445,6 +450,223 @@ describe("locations of the snippets' server parts", () => {
 	});
 });
 
+describe("location paths as nginx reads them (quoted modifiers)", () => {
+	const kindOf = (path) => {
+		const p = nginxLocation(path);
+		return `${p.kind} ${p.uri}`;
+	};
+
+	it("takes the modifier from a single quoted argument, as ngx_http_core_location() does", () => {
+		for (const [path, expected] of [
+			['"~^/admin"', "regex ^/admin"],
+			["'~^/admin'", "regex ^/admin"],
+			['"~*^/admin"', "regex ^/admin"],
+			['"=/internal/authelia/authz"', "exact /internal/authelia/authz"],
+			['"^~/admin/"', "noregex /admin/"],
+			['"@named"', "named @named"],
+			['"/admin"', "prefix /admin"],
+			['"= /x"', "exact  /x"],
+			['"=" /x', "exact /x"],
+			['"^~" "/x"', "noregex /x"],
+			['"~" "^/a b"', "regex ^/a b"],
+			['= "/x"', "exact /x"],
+			["=/x", "exact /x"],
+			["^~/x", "noregex /x"],
+			["~^/x", "regex ^/x"],
+			["~*\\.php$", "regex \\.php$"],
+			["~ ^/x", "regex ^/x"],
+			["/x", "prefix /x"],
+			// nginx keeps a backslash before anything but a quote, a backslash, t, r and n
+			['"\\=/x"', "prefix \\=/x"],
+		]) {
+			assert.equal(kindOf(path), expected, path);
+		}
+		assert.equal(nginxLocation('"~*^/a"').caseless, true);
+		assert.equal(nginxLocation('"~^/a"').caseless, false);
+		for (const path of ["", "x y z", "!= /x"]) {
+			assert.equal(nginxLocation(path).kind, "invalid", path);
+		}
+	});
+
+	it("tells locations apart by what nginx sees, quoted or not", () => {
+		assert.equal(locationKey('"=/x"'), locationKey("= /x"));
+		assert.equal(locationKey('"^~/x"'), locationKey("/x"));
+		assert.equal(locationKey('"~^/admin"'), locationKey("~ ^/admin"));
+		assert.equal(locationKey('"@x"'), locationKey("@x"));
+		assert.notEqual(locationKey('"=/x"'), locationKey("/x"));
+		assert.notEqual(locationKey('"~^/admin"'), locationKey("/admin"));
+	});
+
+	it("refuses quoted regex, exact and ^~ locations that take requests away from a location with snippets", () => {
+		const saved = [{ path: "/admin", snippets: ["authelia"] }];
+		for (const path of ['"^~/admin/"', '"~^/admin"', '"~*^/admin"', '"=/admin"', '"/admin/x"', "'^~/admin/x'"]) {
+			assert.equal(
+				checkLocationSnippetChange([{ path: "/admin" }, { path }], structuredClone(saved)),
+				"shadowed",
+				path,
+			);
+		}
+		// renaming the protected location by quoting it is still the same location
+		assert.equal(checkLocationSnippetChange([{ path: '"/admin"' }], structuredClone(saved)), null);
+		assert.equal(checkLocationSnippetChange([{ path: '"^~/admin"' }], structuredClone(saved)), null);
+	});
+
+	it("refuses quoted locations that catch the requests to a server part's location", () => {
+		const authelia = serverPartLocations(SERVER);
+		for (const path of [
+			'"=/internal/authelia/authz"',
+			'"^~/internal/authelia/authz/"',
+			'"~^/"',
+			'"/internal/authelia/authz/x"',
+		]) {
+			assert.equal(checkServerLocationShadowing([{ path }], [], authelia), "shadowed", path);
+		}
+		assert.equal(checkServerLocationShadowing([{ path: '"/api"' }], [], authelia), null);
+	});
+
+	it("reads the literal start of anchored regexes", () => {
+		assert.equal(regexLiteralPrefix(nginxLocation("~ ^/admin/(.*)$")), "/admin/");
+		assert.equal(regexLiteralPrefix(nginxLocation("~* ^/Admin")), "/admin");
+		assert.equal(regexLiteralPrefix(nginxLocation("~ ^/admins?")), "/admin");
+		assert.equal(regexLiteralPrefix(nginxLocation("~ ^\\/a\\.b")), "/a.b");
+		assert.equal(regexLiteralPrefix(nginxLocation("~ ^/a|/b")), null);
+		assert.equal(regexLiteralPrefix(nginxLocation("~ /admin")), null);
+		assert.equal(regexLiteralPrefix(nginxLocation("~ ^\\d")), null);
+		assert.equal(regexLiteralPrefix(nginxLocation(ASSET_CACHE_PATH)), null);
+	});
+});
+
+describe("render-time snippet enforcement (findSnippetConflicts)", () => {
+	const loc = (path, extra = {}) => ({
+		path,
+		forward_scheme: "http",
+		forward_host: "app",
+		forward_port: 80,
+		...extra,
+	});
+	const expand = (host) =>
+		expandHostSnippets({ advanced_config: "", snippets: [], caching_enabled: false, ...host }, snippets);
+	const reasons = (host) => host.npm_snippets.shadowed.map((c) => `${c.reason} ${c.path} <- ${c.by}`);
+	const stateOf = (host, index) => preflightLocation(prepareLocation(host.locations[index]));
+
+	it("quarantines a quoted ^~ or regex location next to a location with snippets (rv2 N1)", () => {
+		for (const path of ['"^~/admin/"', '"~^/admin"', "~ ^/admin", "/admin/x", "= /admin", '"=/admin/x"']) {
+			const host = expand({ locations: [loc("/admin", { snippets: ["authelia"] }), loc(path)] });
+			assert.deepEqual(reasons(host), [`location ${path} <- /admin`], path);
+			assert.equal(host.npm_snippets_blocked, false);
+			const state = stateOf(host, 1);
+			assert.equal(state.status, "quarantined");
+			assert.equal(state.code, "snippet_conflict");
+			assert.equal(state.stub, true);
+			assert.deepEqual(state.params, { path: "/admin" });
+			assert.equal(stateOf(host, 0), null);
+		}
+	});
+
+	it("leaves out a location that catches the auth subrequest, whoever saved it (rv2 N1b/N1d, rv4)", () => {
+		for (const path of [
+			'"=/internal/authelia/authz"',
+			"= /internal/authelia/authz",
+			'"^~/internal/authelia/authz/"',
+			"/internal/authelia/authz/x",
+		]) {
+			// on a host with the snippet, and on a location with it
+			for (const host of [
+				expand({ snippets: ["authelia"], locations: [loc("/api"), loc(path)] }),
+				expand({ locations: [loc("/admin", { snippets: ["authelia"] }), loc(path)] }),
+			]) {
+				assert.deepEqual(
+					reasons(host),
+					[`server_location ${path} <- location ^~ /internal/authelia/authz`],
+					path,
+				);
+				const state = stateOf(host, 1);
+				assert.equal(state.code, "snippet_conflict");
+				// not even a 503 stub: it would catch the subrequest too
+				assert.equal(state.stub, false);
+			}
+		}
+		// a location planted before the admin added the snippet to the host (rv4 p4)
+		const planted = expand({ snippets: ["authelia"], locations: [loc("= /internal/authelia/authz")] });
+		assert.equal(stateOf(planted, 0).code, "snippet_conflict");
+	});
+
+	it("keeps what can't take requests away", () => {
+		for (const locations of [
+			// a regex location can't catch a ^~ location of the server part, and every location has the host's snippets
+			[loc("~ ^/"), loc("/api")],
+			[loc("/internal"), loc("^~ /internal/authelia")],
+			[loc("@fallback"), loc("= /")],
+		]) {
+			const host = expand({ snippets: ["authelia"], caching_enabled: true, locations });
+			assert.deepEqual(reasons(host), [], locations.map((l) => l.path).join(","));
+		}
+		// a location with the same snippets may take requests away
+		const same = expand({
+			locations: [
+				loc("/admin", { snippets: ["authelia"] }),
+				loc("/admin/x", { snippets: ["authelia", "headers"] }),
+			],
+		});
+		assert.deepEqual(reasons(same), []);
+		// shorter prefixes, other paths, disabled locations
+		const other = expand({
+			locations: [
+				loc("/admin", { snippets: ["authelia"] }),
+				loc("/"),
+				loc("/adm"),
+				loc("/api"),
+				loc("= /api"),
+				loc("/admin/x", { enabled: false }),
+			],
+		});
+		assert.deepEqual(reasons(other), []);
+		// the protected prefix location has its own nested asset location: the host's asset cache doesn't catch it
+		const cached = expand({ caching_enabled: true, locations: [loc("/admin", { snippets: ["authelia"] })] });
+		assert.deepEqual(reasons(cached), []);
+		// a ^~ location stops the regex search
+		const noregex = expand({ locations: [loc("^~ /admin", { snippets: ["authelia"] }), loc("~ ^/admin")] });
+		assert.deepEqual(reasons(noregex), []);
+	});
+
+	it("checks a regex location with snippets of its own against everything that nginx tries first", () => {
+		const protectedRegex = loc("~ ^/admin", { snippets: ["authelia"] });
+		const conflicts = (others, extra = {}) =>
+			reasons(expand({ locations: [...others.before, protectedRegex, ...others.after], ...extra }));
+		assert.deepEqual(conflicts({ before: [loc("~ ^/")], after: [] }), ["location ~ ^/ <- ~ ^/admin"]);
+		assert.deepEqual(conflicts({ before: [], after: [loc("~ ^/")] }), []);
+		assert.deepEqual(conflicts({ before: [], after: [loc("= /admin/x")] }), ["location = /admin/x <- ~ ^/admin"]);
+		assert.deepEqual(conflicts({ before: [], after: [loc("^~ /ad")] }), ["location ^~ /ad <- ~ ^/admin"]);
+		// can't match: other literal start
+		assert.deepEqual(conflicts({ before: [loc("~ ^/api")], after: [loc("= /api"), loc("^~ /api")] }), []);
+		// a plain prefix location only wins with its nested asset location
+		assert.deepEqual(conflicts({ before: [], after: [loc("/admin/x")] }), []);
+		// Cache Assets: the host's asset location comes first, the whole host is blocked
+		const cached = expand({ caching_enabled: true, locations: [protectedRegex] });
+		assert.deepEqual(reasons(cached), [`asset_cache ${ASSET_CACHE_PATH} <- ~ ^/admin`]);
+		assert.equal(cached.npm_snippets_blocked, true);
+		assert.deepEqual(cached.npm_snippets.blocked, ["authelia"]);
+		assert.equal(stateOf(cached, 0), null);
+	});
+
+	it("doesn't check hosts without snippets", () => {
+		const host = expand({ locations: [loc("/admin"), loc("~ ^/")] });
+		assert.deepEqual(host.npm_snippets.shadowed, []);
+		assert.equal(host.npm_snippets_guard, "");
+	});
+
+	it("marks the config of a host that uses snippets", () => {
+		const host = expand({
+			locations: [
+				loc("/admin", { snippets: ["authelia"] }),
+				loc("/open"),
+				loc("/off", { enabled: false, snippets: ["gone"] }),
+			],
+		});
+		assert.equal(host.npm_snippets_guard, SNIPPETS_GUARD_MARKER);
+	});
+});
+
 describe("whether a host's advanced config defines a location", () => {
 	it("finds location blocks, also nested and in included files", () => {
 		assert.equal(advancedDefinesLocation(""), false);
@@ -475,6 +697,7 @@ describe("expandHostSnippets", () => {
 			unplaced: [],
 			refused: [],
 			blocked: [],
+			shadowed: [],
 		});
 		assert.equal(host.npm_snippets_blocked, false);
 	});
@@ -563,6 +786,7 @@ describe("expandHostSnippets", () => {
 			unplaced: [],
 			refused: [],
 			blocked: ["ghost"],
+			shadowed: [],
 		});
 		assert.equal(host.npm_snippets_blocked, true);
 		assert.equal(host.advanced_config, "");
@@ -619,6 +843,7 @@ describe("expandHostSnippets", () => {
 			unplaced: [],
 			refused: ["legacy"],
 			blocked: ["legacy"],
+			shadowed: [],
 		});
 		assert.equal(onHost.npm_snippets_blocked, true);
 		// none of its files are included

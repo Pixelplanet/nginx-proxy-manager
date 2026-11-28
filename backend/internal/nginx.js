@@ -46,10 +46,12 @@ import { createReloadWaiter } from "../lib/nginx-reload.js";
 import {
 	advancedDefinesLocation,
 	checkServerPartLocations,
+	describeSnippetConflict,
 	expandHostSnippets,
 	normaliseSnippetList,
 	PARTS as SNIPPET_PARTS,
 	SNIPPETS_DIR,
+	SNIPPETS_GUARD_MARKER,
 	snippetFile,
 	snippetNamesOfHost,
 } from "../lib/nginx-snippets.js";
@@ -1896,7 +1898,11 @@ const internalNginx = {
 		if (state.status === "quarantined" && state.stub) {
 			// Left out, requests to the location would go to another one (often the host's main location) without
 			// the snippets it uses, eg. an auth_request: the host is rejected instead (fail closed)
-			if (state.code === "missing_snippet" || normaliseSnippetList(host.locations?.[state.index]?.snippets).length) {
+			if (
+				state.code === "missing_snippet" ||
+				state.code === "snippet_conflict" ||
+				normaliseSnippetList(host.locations?.[state.index]?.snippets).length
+			) {
 				return false;
 			}
 			state.stub = false;
@@ -3272,6 +3278,9 @@ const internalNginx = {
 			// snippets saved before their server part's plain-prefix and regex locations were refused: the hosts
 			// that use them are regenerated, blocked (503), see expandHostSnippets()
 			const refusedSnippets = opts.only ? [] : await internalNginx.refusedSnippetNames();
+			// hosts whose snippets can't protect them (missing, refused, a location that would bypass them, see
+			// expandHostSnippets()): regenerated, so nginx serves them as rendered now (blocked or quarantined)
+			const snippetProblems = opts.only ? new Set() : await internalNginx.snippetProblemHostIds();
 
 			const { results } = await internalNginx.configureEnabledHosts({
 				only: opts.only,
@@ -3294,6 +3303,10 @@ const internalNginx = {
 						(snippetsChanged && hostType === "proxy_host" && snippetNamesOfHost(row).length > 0) ||
 						(hostType === "proxy_host" &&
 							snippetNamesOfHost(row).some((name) => refusedSnippets.includes(name))) ||
+						// written before the render-time snippet checks (or an older version of them)
+						(hostType === "proxy_host" &&
+							snippetNamesOfHost(row).length > 0 &&
+							(snippetProblems.has(row.id) || text.indexOf(SNIPPETS_GUARD_MARKER) === -1)) ||
 						(hostType === "proxy_host" &&
 							Array.isArray(row.locations) &&
 							row.locations.length > 0 &&
@@ -3553,6 +3566,71 @@ const internalNginx = {
 	},
 
 	/**
+	 * The enabled proxy hosts whose snippets can't protect them as saved: a snippet is missing or refused, or a
+	 * location would serve requests without them (shadowed), see expandHostSnippets() in lib/nginx-snippets.js.
+	 * Never throws.
+	 *
+	 * @returns {Promise<Set<Number>>} their ids
+	 */
+	snippetProblemHostIds: async () => {
+		const ids = new Set();
+		try {
+			const rows = await proxyHostModel.query().where("is_deleted", 0).andWhere("enabled", 1);
+			const withNames = rows.filter((row) => snippetNamesOfHost(row).length);
+			for (const row of withNames) {
+				const status = (await internalNginx.withSnippets(row)).npm_snippets || {};
+				if (["blocked", "missing", "refused", "shadowed"].some((key) => (status[key] || []).length)) {
+					ids.add(row.id);
+				}
+			}
+		} catch (err) {
+			logger.error(`Could not check the snippets of the proxy hosts: ${err.message}`);
+		}
+		return ids;
+	},
+
+	/**
+	 * Called after the backend started when NPM_RECONCILE_ON_START is false (nothing else is regenerated then):
+	 * the proxy hosts that use snippets are regenerated when their config was written before the render-time
+	 * snippet checks (no SNIPPETS_GUARD_MARKER), the snippet files differed from the database, or their snippets
+	 * can't protect them (snippetProblemHostIds()). What a snippet protects is never served from an old config
+	 * that lets requests bypass it (fail closed). Never throws.
+	 *
+	 * @returns {Promise<Object|null>} reconcile()'s summary, null when nothing was regenerated
+	 */
+	reconcileSnippetHosts: async () => {
+		let ids = [];
+		try {
+			ids = await withLock(async () => {
+				const changed = await internalNginx.syncSnippetFiles();
+				const problems = await internalNginx.snippetProblemHostIds();
+				const rows = await proxyHostModel.query().where("is_deleted", 0).andWhere("enabled", 1);
+				return rows
+					.filter(
+						(row) =>
+							snippetNamesOfHost(row).length &&
+							(changed ||
+								problems.has(row.id) ||
+								!`${readFileOrNull(internalNginx.getConfigName("proxy_host", row.id)) ?? ""}`.includes(
+									SNIPPETS_GUARD_MARKER,
+								)),
+					)
+					.map((row) => row.id);
+			});
+		} catch (err) {
+			logger.error(`Startup check of the snippet hosts failed: ${err.message}`);
+			return null;
+		}
+		if (!ids.length) {
+			return null;
+		}
+		logger.warn(
+			`Startup: regenerating ${ids.length} proxy hosts that use snippets (NPM_RECONCILE_ON_START is off): ${ids.join(", ")}`,
+		);
+		return internalNginx.reconcile({ only: { proxy_host: ids } });
+	},
+
+	/**
 	 * Writes the snippet files from the database (the source of truth) and removes the files of snippets that
 	 * no longer exist. Never throws. Only call this while holding the lock.
 	 *
@@ -3704,6 +3782,7 @@ const internalNginx = {
 					.withGraphFetched(`[${proxyHostModel.defaultExpand.join(", ")}]`)
 					.orderBy("id");
 				const unplaced = [];
+				const conflicts = [];
 				const using = [];
 				for (const row of rows) {
 					if (!snippetNamesOfHost(row).some((name) => names.includes(name))) {
@@ -3715,10 +3794,24 @@ const internalNginx = {
 					if (host.npm_snippets?.unplaced?.includes(snippet.name)) {
 						unplaced.push({ id: row.id, domain_names: row.domain_names || [] });
 					}
+					// a server part location that a location of the host would catch, ...: the host's locations
+					// would be quarantined or the host blocked, see expandHostSnippets()
+					const shadowed = host.npm_snippets?.shadowed || [];
+					if (shadowed.length) {
+						const key = (c) => `${c.reason}\n${c.path}\n${c.by}`;
+						const before = ((await internalNginx.withSnippets(row)).npm_snippets?.shadowed || []).map(key);
+						const added = shadowed.filter((c) => !before.includes(key(c)));
+						if (added.length) {
+							conflicts.push({ id: row.id, domain_names: row.domain_names || [], conflicts: added });
+						}
+					}
 					using.push({ row, host });
 				}
 				if (unplaced.length) {
 					throw internalNginx.buildSnippetUnplacedError(snippet, unplaced);
+				}
+				if (conflicts.length) {
+					throw internalNginx.buildSnippetConflictError(snippet, conflicts);
 				}
 				for (const { row, host } of using) {
 					const filename = internalNginx.getConfigName("proxy_host", row.id);
@@ -3814,6 +3907,24 @@ const internalNginx = {
 	 * @param   {Array<{id: Number, domain_names: String[]}>} hosts  the hosts its location part can't cover
 	 * @returns {errs.ValidationError} details.kind "snippet_unplaced" with the hosts
 	 */
+	/**
+	 * @param   {Object} snippet  {name}
+	 * @param   {Array}  hosts    [{id, domain_names, conflicts}]: conflicts from findSnippetConflicts()
+	 * @returns {ValidationError}
+	 */
+	buildSnippetConflictError: (snippet, hosts) => {
+		const err = new errs.ValidationError(
+			`With this change snippet "${snippet.name}" can't protect ${hosts
+				.map(
+					(h) =>
+						`${hostLabel("proxy_host", h)} (${h.conflicts.map((c) => describeSnippetConflict(c)).join("; ")})`,
+				)
+				.join(", ")}. Change those locations first`,
+		);
+		err.message_i18n = "snippets.conflict-hosts";
+		return err;
+	},
+
 	buildSnippetUnplacedError: (snippet, hosts) => {
 		const err = new errs.ValidationError(
 			`The location part of snippet "${snippet.name}" can't cover ${hosts.map((h) => hostLabel("proxy_host", h)).join(", ")}: the advanced configuration defines locations of its own, which would bypass it. Move them to custom locations there, or take the snippet off ${hosts.length === 1 ? "that host" : "those hosts"} first`,

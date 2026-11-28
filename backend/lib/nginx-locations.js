@@ -77,6 +77,8 @@ const MESSAGES = {
 	omitted: (text) => `Removed because nginx rejected it, even as a placeholder: ${text}`,
 	missingSnippet: (names) =>
 		`Not served (503): it uses the snippet ${names}, which doesn't exist (any more). Create the snippet again or take it off the location.`,
+	snippetConflict: (path) =>
+		`Not served: it would take requests away from ${path}, which a snippet protects, without that snippet. Give it the same snippets, change its path, or move the snippet to the host.`,
 };
 
 /**
@@ -95,11 +97,13 @@ const MESSAGE_CODES = {
 	rejected: "rejected",
 	omitted: "omitted",
 	missingSnippet: "missing_snippet",
+	snippetConflict: "snippet_conflict",
 };
 
 /**
  * The message of a location state with its code and params: `host` for unresolved, `detail` (nginx's error,
- * not translated by the UI) for rejected and omitted, `names` (comma separated) for missingSnippet.
+ * not translated by the UI) for rejected and omitted, `names` (comma separated) for missingSnippet, `path` (the
+ * protected location) for snippetConflict.
  *
  * @param   {String}      name    a key of MESSAGES
  * @param   {Object|null} params  {host}, {detail} or {names}
@@ -118,7 +122,9 @@ const locationMessage = (name, params = null, text = undefined) => {
 							? params?.host
 							: name === "missingSnippet"
 								? params?.names
-								: (text ?? params?.detail),
+								: name === "snippetConflict"
+									? params?.path
+									: (text ?? params?.detail),
 					)
 				: message,
 	};
@@ -331,6 +337,16 @@ const preflightLocation = (loc) => {
 		return {
 			status: "quarantined",
 			...locationMessage("missingSnippet", { names: loc.npm_missing_snippets.join(", ") }),
+		};
+	}
+	// It would take requests away from a location that a snippet protects (see findSnippetConflicts() in
+	// lib/nginx-snippets.js): a 503 stub, or not rendered at all when even the stub would catch them (the internal
+	// location of a snippet's server part, eg. the auth_request subrequest)
+	if (loc.npm_snippet_conflict) {
+		return {
+			status: "quarantined",
+			stub: loc.npm_snippet_conflict.stub !== false,
+			...locationMessage("snippetConflict", { path: loc.npm_snippet_conflict.by }),
 		};
 	}
 	const parsed = parseLocationPath(loc.path);

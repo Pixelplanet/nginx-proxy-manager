@@ -531,6 +531,10 @@ describe('Nginx snippets', () => {
 						[location('/admin', { ...sso, snippets: ['cy-sso'], enabled: false })],
 						[keep, location('~ ^/admin', sso)],
 						[keep, location('/admin/users', sso)],
+						// quoted, nginx reads the modifier inside the quotes
+						[keep, location('"^~/admin/"', sso)],
+						[keep, location('"~^/admin"', sso)],
+						[keep, location('"=/internal/authelia/authz"', sso)],
 					]) {
 						cy.task('backendApiPut', {
 							token:         userToken,
@@ -554,6 +558,16 @@ describe('Nginx snippets', () => {
 					});
 					fetch('cy-sso-loc.example.com', '/admin/users').then((r) => {
 						expect(r.status).to.equal(302);
+					});
+					// an admin's save that would let a location catch the auth subrequest is refused too
+					cy.task('backendApiPut', {
+						token:         token,
+						path:          `/api/nginx/proxy-hosts/${host.id}`,
+						data:          { locations: [keep, location('"=/internal/authelia/authz"', sso)] },
+						returnOnError: true,
+					}).then((data) => {
+						expect(data.error.code).to.equal(400);
+						expect(data.error.message_i18n).to.equal('snippets.conflict-refused');
 					});
 					cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
 				});

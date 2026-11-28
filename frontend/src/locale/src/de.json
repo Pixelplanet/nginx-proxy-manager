@@ -638,6 +638,9 @@
 	"location-check.regex_forward_path": {
 		"defaultMessage": "Ein Weiterleitungspfad ohne nginx-Variable kann nicht mit einer Location mit regulärem Ausdruck verwendet werden; verwende eine Gruppe wie /v1/$1, entferne den Weiterleitungspfad oder verwende eine Präfix-Location."
 	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Nicht ausgeliefert: sie würde {path}, das ein Snippet schützt, Anfragen wegnehmen, ohne dieses Snippet. Gib ihr dieselben Snippets, ändere ihren Pfad oder lege das Snippet auf den Host."
+	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "Die erweiterte Konfiguration dieser Location hat nicht ausgeglichene geschweifte Klammern."
 	},
@@ -1221,7 +1224,13 @@
 		"defaultMessage": "Snippets"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: sein Snippet {names} fehlt, oder dessen Location-Teil kann den Host nicht abdecken, weil die erweiterte Konfiguration eigene Locations definiert. Lege das Snippet wieder an, verschiebe diese Locations in Custom Locations oder nimm das Snippet vom Host."
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: sein Snippet {names} fehlt, dessen Location-Teil kann den Host nicht abdecken, weil die erweiterte Konfiguration eigene Locations definiert, oder eine Location des Hosts würde Anfragen ohne es ausliefern. Lege das Snippet wieder an, verschiebe diese Locations in Custom Locations oder nimm das Snippet vom Host."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "Mit dieser Änderung kann das Snippet einen Host, der es nutzt, nicht schützen: eine seiner Locations würde Anfragen ohne es ausliefern. Ändere zuerst diese Locations."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "Eine Location würde Anfragen ohne die Snippets ausliefern, die sie schützen: sie fängt die interne Location eines Snippets ab oder nimmt einer Location mit Snippets, die ihr fehlen, Anfragen weg. Gib ihr dieselben Snippets, ändere ihren Pfad, schalte „Cache Assets“ für eine Regex-Location mit Snippets aus oder lege das Snippet auf den Host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Es wird von {count} {count, plural, =1 {Proxy Host} other {Proxy Hosts}} verwendet: es kann erst gelöscht werden, wenn kein Host es mehr verwendet."
@@ -1297,6 +1306,18 @@
 	},
 	"snippets.server-config.hint": {
 		"defaultMessage": "Wird auf Server-Ebene jedes Hosts eingebunden, der das Snippet verwendet, am Host oder an einem seiner Custom Locations. Zum Beispiel die interne Location, an die ein auth_request geht: schreibe sie als location ^~ /pfad oder location = /pfad, damit keine Regex-Location des Hosts ihre Anfragen abfangen kann."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: mit „Cache Assets“ würde der Asset-Cache die Assets der Regex-Location {by} ohne ihre Snippets ausliefern. Schalte „Cache Assets“ aus, nutze eine Präfix-Location oder lege das Snippet auf den Host."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "Location {path} antwortet mit 503: sie würde {by} Anfragen wegnehmen, das Snippets hat, die ihr fehlen. Gib ihr dieselben Snippets oder ändere ihren Pfad."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "Location {path} wird weggelassen: sie würde die Anfragen an {by} des Snippets abfangen (z. B. die Auth-Unteranfrage), und jede Anfrage käme durch."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: Location {path} bekommt die Snippets des Hosts nicht."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx akzeptiert das Snippet (geprüft in einem Test-Host{count, plural, =0 {} =1 { und in dem Host, der es verwendet} other { und in den # Hosts, die es verwenden}})."

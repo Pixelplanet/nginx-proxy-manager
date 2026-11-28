@@ -364,6 +364,7 @@ describe("create, update, delete", () => {
 			unplaced: [],
 			refused: [],
 			blocked: [],
+			shadowed: [],
 		});
 	});
 
@@ -610,6 +611,7 @@ describe("rendered host configs", () => {
 			unplaced: [],
 			refused: [],
 			blocked: ["ghost"],
+			shadowed: [],
 		});
 		assert.equal(meta.nginx_online, true);
 	});
@@ -1011,5 +1013,166 @@ describe("snippets on hosts are admin only", () => {
 			/Unknown snippet/,
 		);
 		assert.ok(configures >= 0);
+	});
+});
+
+// The bypasses of the second security review (scratchpad snrv2/rv*.sh on real nginx), with the real modules: what
+// is saved is refused where it can be, and what is stored anyway (by an older version, directly in the database,
+// or before an admin added a snippet) is rendered fail closed.
+describe("render-time snippet enforcement", () => {
+	const statementsOf = (text, open) => {
+		const start = text.indexOf(open);
+		if (start === -1) {
+			return null;
+		}
+		const indent = text.slice(text.lastIndexOf("\n", start) + 1, start);
+		return text.slice(start, text.indexOf(`\n${indent}}`, start));
+	};
+	const payload = (extra = {}) => ({
+		domain_names: [`rv${nextHostId++}.example.com`],
+		forward_scheme: "http",
+		forward_host: "127.0.0.1",
+		forward_port: 80,
+		...extra,
+	});
+
+	before(async () => {
+		if (!(await internalSnippet.getAll(access)).some((s) => s.name === "authelia")) {
+			await internalSnippet.create(access, {
+				name: "authelia",
+				server_config: SERVER,
+				location_config: LOCATION,
+			});
+		}
+	});
+
+	it("refuses a user's quoted regex, ^~ and exact locations (rv2 N1)", async () => {
+		const user = userAccess();
+		const admin = await insertHost({ locations: [loc("/admin", { snippets: ["authelia"] })] });
+		for (const path of ['"^~/admin/"', '"~^/admin"', '"=/internal/authelia/authz"', "'=/admin'"]) {
+			await assert.rejects(
+				internalProxyHost.update(user, {
+					id: admin,
+					locations: [loc("/admin", { snippets: ["authelia"] }), loc(path)],
+				}),
+				errs.PermissionError,
+				path,
+			);
+		}
+		const onHost = await insertHost({ snippets: ["authelia"], locations: [loc("/api")] });
+		for (const path of ['"=/internal/authelia/authz"', '"^~/internal/authelia/authz/"', '"~^/"']) {
+			await assert.rejects(
+				internalProxyHost.update(user, { id: onHost, locations: [loc("/api"), loc(path)] }),
+				errs.PermissionError,
+				path,
+			);
+		}
+	});
+
+	it("renders stored quoted bypass locations fail closed (rv2 N1, N1b, N1d)", async () => {
+		const cases = [
+			// a location with the snippet, and a quoted ^~ / regex location that takes its requests: 503 stub
+			{
+				fields: { locations: [loc("/admin", { snippets: ["authelia"] }), loc('"^~/admin/"')] },
+				stub: '"^~/admin/"',
+			},
+			{
+				fields: { locations: [loc("/admin", { snippets: ["authelia"] }), loc('"~^/admin"')] },
+				stub: '"~^/admin"',
+			},
+			// a quoted exact location that catches the auth subrequest: not rendered at all
+			{
+				fields: { locations: [loc("/admin", { snippets: ["authelia"] }), loc('"=/internal/authelia/authz"')] },
+				gone: '"=/internal/authelia/authz"',
+			},
+			{
+				fields: { snippets: ["authelia"], locations: [loc("/api"), loc('"=/internal/authelia/authz"')] },
+				gone: '"=/internal/authelia/authz"',
+			},
+		];
+		for (const { fields, stub, gone } of cases) {
+			const id = await insertHost(fields);
+			const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), {
+				reload: false,
+			});
+			const text = file(`/data/nginx/proxy_host/${id}.conf`);
+			const path = stub || gone;
+			const state = meta.nginx_locations[1];
+			assert.equal(state.status, "quarantined", path);
+			assert.equal(state.code, "snippet_conflict", path);
+			assert.ok(meta.nginx_snippets.shadowed.length, path);
+			if (stub) {
+				assert.match(statementsOf(text, `location ${path} {`), /return 503;/, path);
+			} else {
+				assert.equal(statementsOf(text, `location ${path} {`), null, path);
+				assert.match(text, /# npm-location 1 quarantined, not rendered/);
+			}
+			// the protected location is served with its snippet
+			const first = fields.snippets ? "location /api {" : "location /admin {";
+			assert.ok(statementsOf(text, first).includes("authelia.location.conf"), path);
+		}
+	});
+
+	it("refuses an admin's save that would let a planted location bypass a snippet (rv4 N2), and renders it closed", async () => {
+		const user = userAccess();
+		const created = await internalProxyHost.create(
+			user,
+			payload({ locations: [loc("= /internal/authelia/authz")] }),
+		);
+		await assert.rejects(
+			internalProxyHost.update(access, { id: created.id, snippets: ["authelia"] }),
+			(err) => err instanceof errs.ValidationError && err.message_i18n === "snippets.conflict-refused",
+		);
+		assert.deepEqual((await hostRow(created.id)).snippets, []);
+		// stored anyway (eg. before this check existed): the location is left out, / goes through the snippet
+		await db("proxy_host")
+			.where("id", created.id)
+			.update({ snippets: JSON.stringify(["authelia"]) });
+		const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(created.id), {
+			reload: false,
+		});
+		assert.deepEqual(meta.nginx_snippets.shadowed, [
+			{
+				path: "= /internal/authelia/authz",
+				by: "location ^~ /internal/authelia/authz",
+				reason: "server_location",
+			},
+		]);
+		const text = file(`/data/nginx/proxy_host/${created.id}.conf`);
+		assert.equal(statementsOf(text, "location = /internal/authelia/authz {"), null);
+		assert.ok(statementsOf(text, "location / {").includes("authelia.location.conf"));
+	});
+
+	it("blocks a host whose asset cache would serve a regex location's assets without its snippet", async () => {
+		await assert.rejects(
+			internalProxyHost.create(
+				access,
+				payload({ caching_enabled: true, locations: [loc("~ ^/admin", { snippets: ["authelia"] })] }),
+			),
+			(err) => err instanceof errs.ValidationError && err.message_i18n === "snippets.conflict-refused",
+		);
+		const id = await insertHost({ caching_enabled: 1, locations: [loc("~ ^/admin", { snippets: ["authelia"] })] });
+		const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), { reload: false });
+		assert.deepEqual(meta.nginx_snippets.blocked, ["authelia"]);
+		assert.equal(meta.nginx_snippets.shadowed[0].reason, "asset_cache");
+		assert.match(file(`/data/nginx/proxy_host/${id}.conf`), /^\s*return 503;$/m);
+	});
+
+	it("regenerates hosts with snippets at startup when their config predates the checks, also without reconcile", async () => {
+		const id = await insertHost({ snippets: ["authelia"], locations: [loc('"=/internal/authelia/authz"')] });
+		// as an older version wrote it: no guard marker, the planted location served
+		const old =
+			'# npm-config-version: 2\nserver {\n  location "=/internal/authelia/authz" {\n    proxy_pass http://127.0.0.1:8081;\n  }\n}\n';
+		fs.writeFileSync(`/data/nginx/proxy_host/${id}.conf`, old);
+		const ids = await internalNginx.snippetProblemHostIds();
+		assert.ok(ids.has(id));
+		await internalNginx.reconcileSnippetHosts();
+		const text = file(`/data/nginx/proxy_host/${id}.conf`);
+		assert.match(text, /# npm-snippets-guard: 1/);
+		assert.equal(statementsOf(text, 'location "=/internal/authelia/authz" {'), null);
+		// the next start renders it the same way
+		const before = file(`/data/nginx/proxy_host/${id}.conf`);
+		await internalNginx.reconcileSnippetHosts();
+		assert.equal(file(`/data/nginx/proxy_host/${id}.conf`), before);
 	});
 });

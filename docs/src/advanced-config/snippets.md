@@ -69,6 +69,33 @@ also can't take requests away from a snippet:
 
 A location that was already there (added by an administrator) stays as it is.
 
+## What NPM checks every time it renders a host
+
+The checks above stop a save; what nginx is finally given is checked again every time a host that uses
+snippets is rendered (saved, regenerated, at startup), whoever saved it and whenever: a location saved
+before a snippet was added to the host, a row changed in the database, a config written by an older version.
+Paths are read as nginx reads them, so a quoted path keeps its modifier: `location "~^/admin"` is a regex
+location, `"=/x"` an exact one and `"^~/x"` a `^~` one.
+
+- **A location that would catch the requests to a location of a snippet's server part** (the auth
+  subrequest), for example `= /internal/authelia/authz` or `/internal/authelia/authz/x`: it is **left out**
+  (not even a 503 placeholder, which would catch them too). Its requests go to the snippet's internal
+  location.
+- **A location that would take requests away from a custom location with snippets of its own**, without
+  having all of them: a regex location, a longer prefix or `^~` location, or an exact location within its
+  path (`/admin/x`, `^~ /admin/`, `= /admin` next to `/admin`); for a protected regex location also exact
+  and `^~` locations it may match, earlier regex locations and prefix locations with a cached asset location.
+  It answers **503** (quarantined). Give it the same snippets, change its path, or put the snippet on the
+  host.
+- **A regex custom location with snippets of its own on a host with Cache Assets**: the host's asset
+  location comes first in nginx's order and would serve its `*.css`, `*.js`, ... without the snippets. The
+  whole host answers **503**. Turn off Cache Assets, use a prefix location, or put the snippet on the host.
+
+The host's status names each of these. A save that would cause one of them is refused (also for
+administrators), so they only show up for configurations saved before or outside NPM. At startup, the hosts
+that use snippets are regenerated when their config was written by an older version or one of these checks
+fails, also with `NPM_RECONCILE_ON_START=false`.
+
 ## A snippet that is gone: nothing is served without it
 
 A snippet usually protects an app, so NPM never serves a host or location without the snippets it names
@@ -78,8 +105,11 @@ when the database is edited by hand or a backup is restored without it. The next
 
 - **A snippet of the host itself is missing**: every request to the host gets **503**, before any location
   is chosen (including custom locations and locations in the advanced configuration). With a Let's Encrypt
-  certificate, `/.well-known/acme-challenge/` still works so the certificate can be renewed. The host's
-  status is **Error** ("Not served (503)").
+  certificate, `/.well-known/acme-challenge/` still works so the certificate can be renewed: nginx answers
+  those requests from NPM's own challenge location (`location ^~ /.well-known/acme-challenge/`, files from
+  `/data/letsencrypt-acme-challenge`), not from the app. Only a custom location of the host itself inside that
+  path (`= /.well-known/acme-challenge/x`, a longer prefix) would be chosen instead, so don't add one. The
+  host's status is **Error** ("Not served (503)").
 - **A snippet of a custom location is missing**: that location answers **503** (it is quarantined like a
   location nginx rejects, so requests don't fall through to another location), the rest of the host is
   served. The location's status says which snippet is missing.
@@ -241,10 +271,15 @@ services:
 entry of their `locations`. A host's `meta.nginx_snippets` shows the snippets as last rendered: `applied`,
 `missing` (names with no snippet, on the host or a location), `unplaced` (location parts of the host's
 snippets that can't cover the host because its advanced configuration defines locations), `refused` (snippets
-whose server part has a plain prefix or regex location) and `blocked` (the host's own missing and unplaced names
-and every refused one: while it isn't empty the host answers 503). A custom location with a
-missing snippet has status `quarantined` and code `missing_snippet` in `meta.nginx_locations`, with the names
-in `params.names`. A snippet save that would add a location part to such a host fails with 400 and
+whose server part has a plain prefix or regex location), `blocked` (the host's own missing and unplaced names,
+every refused one and those of an `asset_cache` conflict: while it isn't empty the host answers 503) and
+`shadowed` (`{path, by, reason}` for each location that would serve requests without the snippets that
+protect them, see [above](#what-npm-checks-every-time-it-renders-a-host); `reason` is `server_location`,
+`location`, `asset_cache` or `unprotected`). A custom location with a missing snippet has status
+`quarantined` and code `missing_snippet` in `meta.nginx_locations`, with the names in `params.names`; one that
+would take requests away from a protected location has code `snippet_conflict` with that location (or the
+snippet's location line) in `params.path`. A host save that would cause a conflict fails with 400
+(`message_i18n` `snippets.conflict-refused`), a snippet save with `snippets.conflict-hosts`. A snippet save that would add a location part to such a host fails with 400 and
 `error.details.kind` `snippet_unplaced` (the hosts), a part that can't be saved with `snippet_part` (`part`,
 `code`, `detail`): a server part location without `^~` or `=` has `code` `location_modifier` and the location
 line as `detail`, for example `location /internal/authelia/authz`.

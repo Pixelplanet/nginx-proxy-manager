@@ -23,7 +23,7 @@
  */
 
 import { findForbiddenFileDirective } from "./nginx-advanced.js";
-import { bracesBalanced, parseLocationPath } from "./nginx-locations.js";
+import { bracesBalanced, parseLocationPath, preflightLocation, prepareLocation } from "./nginx-locations.js";
 import { scanNginxConfig } from "./nginx-tokenize.js";
 
 const SNIPPETS_DIR = "/data/nginx/snippets";
@@ -146,6 +146,98 @@ const locationKind = (args) => {
 };
 
 /**
+ * A location's arguments as nginx reads them: the path written after `location` (as the templates write it, see
+ * templates/_location.conf), read by the tokenizer nginx's reader is modelled on. Quotes and escapes are resolved
+ * there, so `"~^/admin"` is the one argument `~^/admin` and `"=" /x` the two arguments `=` and `/x`.
+ *
+ * @param   {String} path
+ * @returns {String[]}
+ */
+const readLocationArgs = (path) => {
+	const text = `${path ?? ""}`.trim();
+	if (!text) {
+		return [];
+	}
+	const statement = scanNginxConfig(`location ${text} {}`).statements[0];
+	return statement && statement.tokens[0] === "location" && statement.end === "{" ? statement.tokens.slice(1) : [];
+};
+
+/**
+ * A custom location's path as nginx reads it (ngx_http_core_location(), see locationKind()). Unlike
+ * parseLocationPath() (lib/nginx-locations.js), which reads the modifier only outside quotes, a quoted single
+ * argument carries its modifier: `location "~^/admin"` is a regex location, `"=/x"` an exact one and `"^~/x"` a
+ * `^~` one. Everything that decides which location nginx picks for a request with snippets uses this.
+ *
+ * @param   {String|String[]} path  the path, or the arguments as the tokenizer reads them
+ * @returns {{kind: String, modifier: String, uri: String, isRegex: boolean, isNamed: boolean, isExact: boolean,
+ *          isNoregex: boolean, caseless: boolean, normalised: String}} kind: see locationKind(); uri: the URI,
+ *          pattern or name as nginx sees it (without the modifier), modifier: `=`, `^~`, `~`, `~*` or "" (prefix
+ *          and named), normalised: `<modifier> <uri>`
+ */
+const nginxLocation = (path) => {
+	const args = Array.isArray(path) ? path.map((a) => `${a}`) : readLocationArgs(path);
+	const kind = locationKind(args);
+	let modifier = "";
+	let uri = "";
+	if (kind !== "invalid") {
+		if (args.length === 2) {
+			modifier = args[0];
+			uri = args[1];
+		} else {
+			const name = args[0];
+			if (kind === "exact") {
+				modifier = "=";
+				uri = name.slice(1);
+			} else if (kind === "noregex") {
+				modifier = "^~";
+				uri = name.slice(2);
+			} else if (kind === "regex") {
+				modifier = name.startsWith("~*") ? "~*" : "~";
+				uri = name.slice(modifier.length);
+			} else {
+				uri = name;
+			}
+		}
+	}
+	return {
+		kind,
+		modifier,
+		uri,
+		isRegex: kind === "regex",
+		isNamed: kind === "named",
+		isExact: kind === "exact",
+		isNoregex: kind === "noregex",
+		caseless: modifier === "~*",
+		normalised: modifier ? `${modifier} ${uri}` : uri,
+	};
+};
+
+/**
+ * The locations a snippet's server part defines at server level: the top-level blocks of the part and of the
+ * files it includes (also nested includes).
+ *
+ * @param   {String} text  a server part
+ * @param   {Object} [includes]  from createIncludeReader() (lib/nginx-includes.js); without it included files
+ *                               aren't read
+ * @returns {Array<{args: String[], file: String|null}>}
+ */
+const serverPartLocationArgs = (text, includes = null) => {
+	const value = `${text ?? ""}`;
+	const found = [];
+	if (/location/.test(value)) {
+		for (const statement of scanNginxConfig(value).statements) {
+			if (statement.depth === 0 && statement.tokens[0] === "location") {
+				found.push({ args: statement.tokens.slice(1), file: null });
+			}
+		}
+	}
+	if (includes && /include/.test(value)) {
+		found.push(...(includes.scan(value).locations || []));
+	}
+	return found;
+};
+
+/**
  * The locations a snippet's server part defines at server level must be ones no regex location of the host can
  * take requests from: `^~` or `=` locations, or named ones (`@name`). nginx picks a plain prefix location only
  * when no regex location matches the URI, so `location /internal/authelia/authz` next to any regex location of the
@@ -162,19 +254,7 @@ const locationKind = (args) => {
  *          (detail, cut to 200 characters) of the first location that is refused, null when there is none
  */
 const checkServerPartLocations = (text, includes = null) => {
-	const value = `${text ?? ""}`;
-	const found = [];
-	if (/location/.test(value)) {
-		for (const statement of scanNginxConfig(value).statements) {
-			if (statement.depth === 0 && statement.tokens[0] === "location") {
-				found.push({ args: statement.tokens.slice(1), file: null });
-			}
-		}
-	}
-	if (includes && /include/.test(value)) {
-		found.push(...(includes.scan(value).locations || []));
-	}
-	for (const loc of found) {
+	for (const loc of serverPartLocationArgs(text, includes)) {
 		const kind = locationKind(loc.args);
 		if (kind === "exact" || kind === "noregex" || kind === "named") {
 			continue;
@@ -342,6 +422,262 @@ const appendLines = (advanced, lines) => {
  */
 const hasPart = (snippet, part) => `${snippet?.[`${part}_config`] ?? ""}`.trim() !== "";
 
+// the host's asset cache location (conf.d/include/assets.conf, templates/_assets.conf): server level, before every
+// custom location
+const ASSET_CACHE_PATH = "~* ^.*\\.(css|js|jpe?g|gif|png|webp|woff|woff2|eot|ttf|svg|ico|css\\.map|js\\.map)$";
+// written into the config of a host that uses snippets: a config without it (or with an older version) was
+// written before these checks and is regenerated at startup, see reconcile() in internal/nginx.js
+const SNIPPETS_GUARD_VERSION = 1;
+const SNIPPETS_GUARD_MARKER = `# npm-snippets-guard: ${SNIPPETS_GUARD_VERSION}`;
+
+const isOn = (value) => value === 1 || value === true;
+
+/**
+ * The text every URI a regex location matches starts with, when it shows: the pattern starts with `^` and goes on
+ * with literal characters (`^/admin/(.*)` -> `/admin/`). A character that a quantifier makes optional (`?`, `*`,
+ * `{`) is left out, an alternation (`|`) anywhere gives nothing (`^/a|/b` also matches `/x/b`).
+ *
+ * @param   {Object} parsed  nginxLocation() of a regex location
+ * @returns {String|null} null when nothing is known
+ */
+const regexLiteralPrefix = (parsed) => {
+	const src = parsed.uri;
+	if (!parsed.isRegex || !src.startsWith("^") || src.includes("|")) {
+		return null;
+	}
+	let lit = "";
+	for (let i = 1; i < src.length; i++) {
+		let ch = src[i];
+		if (ch === "\\") {
+			const next = src[i + 1];
+			// \d, \w, \x5c, ... are no literal of their own
+			if (next === undefined || /[A-Za-z0-9]/.test(next)) {
+				break;
+			}
+			ch = next;
+			i++;
+		} else if (".[]()*+?{}^$".includes(ch)) {
+			break;
+		}
+		const after = src[i + 1];
+		if (after === "?" || after === "*" || after === "{") {
+			break;
+		}
+		lit += ch;
+	}
+	if (!lit) {
+		return null;
+	}
+	return parsed.caseless ? lit.toLowerCase() : lit;
+};
+
+/**
+ * @param   {Object}  regex    nginxLocation() of a regex location
+ * @param   {String}  uri
+ * @param   {boolean} exact    true: only the URI itself, false: every URI that starts with it
+ * @returns {boolean} false only when the regex can't match (any of) them, see regexLiteralPrefix()
+ */
+const regexMayMatch = (regex, uri, exact) => {
+	const lit = regexLiteralPrefix(regex);
+	if (lit === null) {
+		return true;
+	}
+	const value = regex.caseless ? uri.toLowerCase() : uri;
+	return exact ? value.startsWith(lit) : value.startsWith(lit) || lit.startsWith(value);
+};
+
+/**
+ * @param   {Object} a  nginxLocation() of a regex location
+ * @param   {Object} b  nginxLocation() of a regex location
+ * @returns {boolean} false only when no URI can match both
+ */
+const regexesMayOverlap = (a, b) => {
+	const la = regexLiteralPrefix(a);
+	const lb = regexLiteralPrefix(b);
+	if (la === null || lb === null) {
+		return true;
+	}
+	const [x, y] = a.caseless || b.caseless ? [la.toLowerCase(), lb.toLowerCase()] : [la, lb];
+	return x.startsWith(y) || y.startsWith(x);
+};
+
+const isPrefixLike = (parsed) => parsed.kind === "prefix" || parsed.isNoregex || parsed.isExact;
+
+/**
+ * Whether nginx would pick `m` for a request that `l` would otherwise get (ngx_http_core_find_location()): an
+ * exact location first, then the longest prefix location (`^~` ones end the search there), its nested locations,
+ * then the regex locations in their order. Regexes are assumed to match unless regexLiteralPrefix() shows they
+ * can't.
+ *
+ * @param   {Object} m  {p: nginxLocation(), index, nested, generated}: nested: it has the nested asset location
+ * @param   {Object} l  the same for the protected location
+ * @returns {boolean}
+ */
+const takesRequestsFrom = (m, l) => {
+	const M = m.p;
+	const L = l.p;
+	if (M.isNamed || M.kind === "invalid") {
+		return false;
+	}
+	if (L.kind === "prefix" || L.isNoregex) {
+		if (isPrefixLike(M)) {
+			return M.uri.startsWith(L.uri) && (M.isExact || M.uri !== L.uri);
+		}
+		if (L.isNoregex) {
+			return false;
+		}
+		// the host's asset location: the protected location's own nested one is chosen before it
+		return m.generated ? !l.nested : regexMayMatch(M, L.uri, false);
+	}
+	if (L.isRegex) {
+		if (M.isExact) {
+			return regexMayMatch(L, M.uri, true);
+		}
+		if (M.isNoregex) {
+			return regexMayMatch(L, M.uri, false);
+		}
+		if (M.kind === "prefix") {
+			// its nested asset location (a regex) is tried before the regex locations of the server
+			return m.nested && regexMayMatch(L, M.uri, false);
+		}
+		return (m.generated || m.index < l.index) && regexesMayOverlap(M, L);
+	}
+	return false;
+};
+
+/**
+ * Whether a location catches requests that go to a location of a snippet's server part (`^~` or `=`, see
+ * checkServerPartLocations()), eg. the internal location the auth_request subrequest goes to: answered from the
+ * app with 200, every request would pass.
+ *
+ * @param   {Object} M       nginxLocation() of a location of the host
+ * @param   {Object} target  serverPartLocations() entry
+ * @returns {boolean}
+ */
+const catchesServerLocation = (M, target) => {
+	if (target.isNoregex) {
+		return isPrefixLike(M) && M.uri.startsWith(target.uri);
+	}
+	if (target.isExact) {
+		return M.isExact && M.uri === target.uri;
+	}
+	return false;
+};
+
+/**
+ * Render-time check of a host that uses snippets: the guarantee that what a snippet protects is not served
+ * without it, whatever was saved (also before a check existed, by whoever) and however it is spelled (paths are
+ * read as nginx reads them, nginxLocation()). For every enabled location that is rendered (custom ones and those
+ * NPM generates, see takesRequestsFrom()):
+ *
+ * - server_location: no location may catch the requests to a location of the snippets' server parts
+ *   (catchesServerLocation()). The location is left out (not even a 503 stub: that would catch them too);
+ *   its requests then go to the server part's location.
+ * - location: a location with snippets of its own (not the host's, those are in every location) must not lose
+ *   requests to another location that doesn't have all of them (a regex location, a longer prefix or an exact one
+ *   within its path, ...). That other location is replaced by a 503 stub.
+ * - asset_cache: the same, by the host's asset cache location (Cache Assets on, a regex location with snippets of
+ *   its own): the whole host is blocked (503).
+ * - unprotected: a location that doesn't get the location parts of the host's snippets (only a defect of NPM
+ *   itself could cause it): the whole host is blocked.
+ *
+ * @param   {Object} host  the host (caching_enabled)
+ * @param   {Array}  locations  the expanded copies of its locations (snippet include lines added)
+ * @param   {Object} opts
+ * @param   {String[]} opts.hostNames  location parts of the host's snippets (in every location)
+ * @param   {String[][]} opts.locationNames  per location: the names whose location part it includes
+ * @param   {Array<Object>} opts.targets  serverPartLocations() of the applied snippets
+ * @returns {{conflicts: Array<{path: String, by: String, reason: String}>, quarantine: Map<Number, Object>,
+ *          blocked: String[]}} quarantine: location index -> {by, stub}; blocked: names that block the host
+ */
+const findSnippetConflicts = (host, locations, opts) => {
+	const { hostNames, locationNames, targets } = opts;
+	const conflicts = [];
+	const quarantine = new Map();
+	const blocked = [];
+	const entries = [];
+	locations.forEach((loc, index) => {
+		if (!loc || typeof loc !== "object" || loc.enabled === false) {
+			return;
+		}
+		const prepared = prepareLocation(Object.assign({ caching_enabled: host.caching_enabled }, loc));
+		// disabled, or already a 503 stub (eg. a missing snippet)
+		if (preflightLocation(prepared)) {
+			return;
+		}
+		const p = nginxLocation(prepared.path);
+		if (p.kind === "invalid") {
+			return;
+		}
+		// as buildLocationContext() (lib/nginx-locations.js) decides it
+		const pr2 = parseLocationPath(prepared.path);
+		entries.push({
+			index,
+			path: prepared.path,
+			p,
+			names: locationNames[index] || [],
+			nested: isOn(prepared.caching_enabled) && !pr2.isExact && !pr2.isNamed,
+			generated: false,
+		});
+	});
+	const add = (conflict) => {
+		if (!conflicts.some((c) => c.path === conflict.path && c.by === conflict.by && c.reason === conflict.reason)) {
+			conflicts.push(conflict);
+		}
+	};
+
+	for (const m of entries) {
+		const target = targets.find((t) => catchesServerLocation(m.p, t));
+		if (target) {
+			add({ path: m.path, by: target.text, reason: "server_location" });
+			quarantine.set(m.index, { by: target.text, stub: false });
+		}
+		if (hostNames.some((name) => !m.names.includes(name))) {
+			add({ path: m.path, by: m.path, reason: "unprotected" });
+			blocked.push(...hostNames.filter((name) => !m.names.includes(name)));
+		}
+	}
+
+	const assets = isOn(host.caching_enabled)
+		? {
+				index: -1,
+				path: ASSET_CACHE_PATH,
+				p: nginxLocation(ASSET_CACHE_PATH),
+				names: hostNames,
+				nested: false,
+				generated: true,
+			}
+		: null;
+	const candidates = assets ? [assets, ...entries] : entries;
+	for (const l of entries) {
+		const own = l.names.filter((name) => !hostNames.includes(name));
+		if (!own.length) {
+			continue;
+		}
+		if (quarantine.get(l.index)?.stub === false) {
+			continue;
+		}
+		for (const m of candidates) {
+			if (m === l || quarantine.get(m.index)?.stub === false || own.every((name) => m.names.includes(name))) {
+				continue;
+			}
+			if (!takesRequestsFrom(m, l)) {
+				continue;
+			}
+			if (m.generated) {
+				add({ path: m.path, by: l.path, reason: "asset_cache" });
+				blocked.push(...own);
+			} else {
+				add({ path: m.path, by: l.path, reason: "location" });
+				if (!quarantine.has(m.index)) {
+					quarantine.set(m.index, { by: l.path, stub: true });
+				}
+			}
+		}
+	}
+	return { conflicts, quarantine, blocked: normaliseSnippetList(blocked) };
+};
+
 /**
  * Whether a host's own advanced config defines a location (also in a file it includes): the snippets of the host
  * can't be added to it, so a request it serves would bypass them.
@@ -385,6 +721,10 @@ const advancedDefinesLocation = (advanced, includes = null) => {
  *   config), followed by the location's own snippets that aren't the host's. When the host's own advanced config
  *   defines a location (opts.advancedHasLocation), the requests it serves would bypass them: they are listed as
  *   unplaced (shown in the UI). A location's own snippets go into that location only.
+ * - locations that would serve requests without the snippets that protect them (findSnippetConflicts(), paths
+ *   read as nginx reads them): the location is quarantined (npm_snippet_conflict, see preflightLocation() in
+ *   lib/nginx-locations.js), or the whole host is blocked when NPM generates it (the asset cache location). Listed
+ *   as shadowed.
  *
  * @param   {Object}   host       proxy host row (advanced_config, snippets, locations)
  * @param   {Map<String, Object>} snippets  the existing snippets by name ({server_config, location_config})
@@ -393,9 +733,10 @@ const advancedDefinesLocation = (advanced, includes = null) => {
  *                                                 advancedDefinesLocation()
  * @param   {Object}   [opts.includes]  from createIncludeReader() (lib/nginx-includes.js): the files the server
  *                                      parts include are checked too, see checkServerPartLocations()
- * @returns {Object} a copy with advanced_config, locations, npm_snippets_location, npm_snippets_blocked and
- *          npm_snippets ({applied, missing, unplaced, refused, blocked}: blocked = the host's missing and unplaced
- *          names and every refused one, empty unless the whole host is blocked) set
+ * @returns {Object} a copy with advanced_config, locations, npm_snippets_location, npm_snippets_blocked,
+ *          npm_snippets_guard and npm_snippets ({applied, missing, unplaced, refused,
+ *          blocked, shadowed}: blocked = the host's missing and unplaced names, every refused one and those of
+ *          the asset_cache conflicts, empty unless the whole host is blocked; shadowed: findSnippetConflicts()) set
  */
 const expandHostSnippets = (host, snippets, opts = {}) => {
 	const out = Object.assign({}, host);
@@ -452,7 +793,8 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 	const hostLocationNames = hostNames.filter(
 		(name) => snippets.has(name) && !refused.includes(name) && hasPart(snippets.get(name), "location"),
 	);
-	out.locations = locations.map((loc) => {
+	const locationNames = [];
+	out.locations = locations.map((loc, index) => {
 		if (!loc || typeof loc !== "object") {
 			return loc;
 		}
@@ -461,10 +803,11 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		// a refused snippet blocks the whole host instead
 		const absent =
 			loc.enabled === false ? [] : all.filter((name) => !names.includes(name) && !refused.includes(name));
-		const merged = [...hostLocationNames, ...names.filter((n) => !hostLocationNames.includes(n))];
-		const lines = merged
-			.filter((name) => hasPart(snippets.get(name), "location"))
-			.map((name) => includeLine(name, "location"));
+		const merged = [...hostLocationNames, ...names.filter((n) => !hostLocationNames.includes(n))].filter((name) =>
+			hasPart(snippets.get(name), "location"),
+		);
+		locationNames[index] = merged;
+		const lines = merged.map((name) => includeLine(name, "location"));
 		const changes = {};
 		if (lines.length) {
 			changes.advanced_config = appendLines(loc.advanced_config, lines);
@@ -475,9 +818,30 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		return Object.keys(changes).length ? Object.assign({}, loc, changes) : loc;
 	});
 
+	const usesSnippets = hostNames.length > 0 || serverNames.length > 0 || missing.length > 0;
+	const found = usesSnippets
+		? findSnippetConflicts(host, out.locations, {
+				hostNames: hostLocationNames,
+				locationNames,
+				targets: serverNames
+					.filter((name) => hasPart(snippets.get(name), "server"))
+					.flatMap((name) => serverPartLocations(snippets.get(name).server_config, opts.includes))
+					.filter((t) => t.isExact || t.isNoregex),
+			})
+		: { conflicts: [], quarantine: new Map(), blocked: [] };
+	for (const [index, conflict] of found.quarantine) {
+		out.locations[index] = Object.assign({}, out.locations[index], { npm_snippet_conflict: conflict });
+	}
+
 	const unplaced = opts.advancedHasLocation ? hostLocationNames : [];
 	out.npm_snippets_location = hostLocationNames.map((name) => includeLine(name, "location")).join("\n    ");
-	const blocked = normaliseSnippetList([...hostNames.filter((name) => !snippets.has(name)), ...unplaced, ...refused]);
+	out.npm_snippets_guard = snippetNamesOfHost(host).length ? SNIPPETS_GUARD_MARKER : "";
+	const blocked = normaliseSnippetList([
+		...hostNames.filter((name) => !snippets.has(name)),
+		...unplaced,
+		...refused,
+		...found.blocked,
+	]);
 	out.npm_snippets_blocked = blocked.length > 0;
 	out.npm_snippets = {
 		applied,
@@ -485,6 +849,7 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		unplaced,
 		refused,
 		blocked,
+		shadowed: found.conflicts,
 	};
 	out.npm_snippets_expanded = true;
 	return out;
@@ -493,20 +858,24 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 /**
  * The key nginx tells locations apart by: `/x` and `^~ /x` are the same prefix location (nginx refuses both in one
  * server, "duplicate location"), `/x` and `/x/` are two different ones, as are `= /x` and `/x`. Regex locations
- * are told apart by modifier (`~` or `~*`) and pattern, named ones by name.
+ * are told apart by modifier (`~` or `~*`) and pattern, named ones by name. The path is read as nginx reads it
+ * (nginxLocation()): `"=/x"` is `= /x`, `"~^/x"` is `~ ^/x`.
  *
  * @param   {String} path
  * @returns {String}
  */
 const locationKey = (path) => {
-	const parsed = parseLocationPath(path);
+	const parsed = nginxLocation(path);
 	if (parsed.isRegex) {
 		return `${parsed.modifier} ${parsed.uri}`;
 	}
 	if (parsed.isNamed) {
 		return `named ${parsed.uri}`;
 	}
-	return `${parsed.isExact ? "=" : "prefix"} ${parsed.unquoted}`;
+	if (parsed.kind === "invalid") {
+		return `invalid ${`${path ?? ""}`.trim()}`;
+	}
+	return `${parsed.isExact ? "=" : "prefix"} ${parsed.uri}`;
 };
 
 /**
@@ -571,20 +940,20 @@ const checkLocationSnippetChange = (locations, saved) => {
 
 	const protectedLocations = existing
 		.filter((loc) => enabled(loc) && names(loc).length)
-		.map((loc) => parseLocationPath(loc.path));
+		.map((loc) => nginxLocation(loc.path));
 	if (!protectedLocations.length) {
 		return null;
 	}
 	const regexProtected = protectedLocations.some((p) => p.isRegex);
-	const prefixes = protectedLocations.filter((p) => !p.isRegex && !p.isNamed && !p.isExact).map((p) => p.unquoted);
+	const prefixes = protectedLocations.filter((p) => !p.isRegex && !p.isNamed && !p.isExact).map((p) => p.uri);
 	for (const [i, loc] of incoming.entries()) {
 		if (!enabled(loc)) {
 			continue;
 		}
-		const parsed = parseLocationPath(loc.path);
+		const parsed = nginxLocation(loc.path);
 		const old = match[i] === -1 ? null : existing[match[i]];
 		if (old && enabled(old)) {
-			if (regexProtected && parseLocationPath(old.path).modifier !== parsed.modifier) {
+			if (regexProtected && nginxLocation(old.path).modifier !== parsed.modifier) {
 				return "shadowed";
 			}
 			continue;
@@ -595,18 +964,16 @@ const checkLocationSnippetChange = (locations, saved) => {
 		if (regexProtected) {
 			return "shadowed";
 		}
-		if (parsed.isRegex && prefixes.length) {
+		if ((parsed.isRegex || parsed.kind === "invalid") && prefixes.length) {
 			return "shadowed";
 		}
-		if (!parsed.isRegex && prefixes.some((prefix) => parsed.unquoted.startsWith(prefix))) {
+		if (!parsed.isRegex && prefixes.some((prefix) => parsed.uri.startsWith(prefix))) {
 			return "shadowed";
 		}
 	}
 	if (regexProtected) {
 		const order = (list) =>
-			list
-				.filter((loc) => enabled(loc) && parseLocationPath(loc?.path).isRegex)
-				.map((loc) => locationKey(loc.path));
+			list.filter((loc) => enabled(loc) && nginxLocation(loc?.path).isRegex).map((loc) => locationKey(loc.path));
 		if (order(incoming).join("\n") !== order(existing).join("\n")) {
 			return "shadowed";
 		}
@@ -615,16 +982,17 @@ const checkLocationSnippetChange = (locations, saved) => {
 };
 
 /**
- * The locations a snippet's server part defines at its top level, eg. the internal location an auth_request goes
- * to (`location /internal/authelia/authz`), as parseLocationPath() reads their paths.
+ * The locations a snippet's server part defines at server level, eg. the internal location an auth_request goes
+ * to (`location ^~ /internal/authelia/authz`), as nginx reads them (nginxLocation()), see serverPartLocationArgs().
  *
  * @param   {String} text  a server part
- * @returns {Array<Object>}
+ * @param   {Object} [includes]  see serverPartLocationArgs()
+ * @returns {Array<Object>} nginxLocation() of each, with `text`: the location line (cut to 200 characters)
  */
-const serverPartLocations = (text) =>
-	scanNginxConfig(`${text ?? ""}`)
-		.statements.filter((st) => st.depth === 0 && st.end === "{" && st.tokens[0] === "location")
-		.map((st) => parseLocationPath(st.tokens.slice(1).join(" ")));
+const serverPartLocations = (text, includes = null) =>
+	serverPartLocationArgs(text, includes).map((loc) =>
+		Object.assign(nginxLocation(loc.args), { text: ["location", ...loc.args].join(" ").slice(0, 200) }),
+	);
 
 /**
  * For a user who isn't an admin: a new custom location must not catch the requests that go to a location of the
@@ -653,7 +1021,7 @@ const checkServerLocationShadowing = (locations, saved, serverLocations) => {
 	const incoming = Array.isArray(locations) ? locations : [];
 	const enabled = (loc) => loc?.enabled !== false;
 	const regexTarget = targets.some((p) => p.isRegex);
-	const prefixes = targets.filter((p) => !p.isRegex).map((p) => p.unquoted);
+	const prefixes = targets.filter((p) => !p.isRegex).map((p) => p.uri);
 	const keyed = new Map();
 	for (const loc of existing) {
 		const key = locationKey(loc?.path);
@@ -668,9 +1036,9 @@ const checkServerLocationShadowing = (locations, saved, serverLocations) => {
 		if (!enabled(loc)) {
 			continue;
 		}
-		const parsed = parseLocationPath(loc.path);
+		const parsed = nginxLocation(loc.path);
 		if (old && enabled(old)) {
-			if (regexTarget && parsed.modifier === "^~" && parseLocationPath(old.path).modifier !== "^~") {
+			if (regexTarget && parsed.modifier === "^~" && nginxLocation(old.path).modifier !== "^~") {
 				return "shadowed";
 			}
 			continue;
@@ -678,17 +1046,34 @@ const checkServerLocationShadowing = (locations, saved, serverLocations) => {
 		if (parsed.isNamed) {
 			continue;
 		}
-		if (parsed.isRegex) {
+		if (parsed.isRegex || parsed.kind === "invalid") {
 			return "shadowed";
 		}
 		if (regexTarget && (parsed.isExact || parsed.modifier === "^~")) {
 			return "shadowed";
 		}
-		if (prefixes.some((prefix) => parsed.unquoted.startsWith(prefix))) {
+		if (prefixes.some((prefix) => parsed.uri.startsWith(prefix))) {
 			return "shadowed";
 		}
 	}
 	return null;
+};
+
+/**
+ * @param   {{path: String, by: String, reason: String}} conflict  from findSnippetConflicts()
+ * @returns {String} in English, for API errors and logs
+ */
+const describeSnippetConflict = (conflict) => {
+	switch (conflict.reason) {
+		case "server_location":
+			return `location ${conflict.path} catches the requests to the snippet location "${conflict.by}"`;
+		case "location":
+			return `location ${conflict.path} takes requests away from location ${conflict.by}, which has snippets it doesn't have`;
+		case "asset_cache":
+			return `the asset cache location (Cache Assets) takes requests away from location ${conflict.by}, which has snippets of its own`;
+		default:
+			return `location ${conflict.path} doesn't get the host's snippets`;
+	}
 };
 
 /**
@@ -708,13 +1093,16 @@ const snippetNamesOfHost = (host) => {
 };
 
 export {
+	ASSET_CACHE_PATH,
 	advancedDefinesLocation,
 	checkLabelAdvancedConfig,
 	checkLocationSnippetChange,
 	checkServerLocationShadowing,
 	checkServerPartLocations,
 	checkSnippetPart,
+	describeSnippetConflict,
 	expandHostSnippets,
+	findSnippetConflicts,
 	includeLine,
 	isValidSnippetName,
 	LABEL_DIRECTIVES,
@@ -724,11 +1112,16 @@ export {
 	MAX_PART_BYTES,
 	MAX_SNIPPETS_PER_LIST,
 	NAME_PATTERN,
+	nginxLocation,
 	normaliseSnippetList,
 	PARTS,
-	sameSnippetList,
-	serverPartLocations,
+	readLocationArgs,
+	regexLiteralPrefix,
 	SNIPPETS_DIR,
+	SNIPPETS_GUARD_MARKER,
+	sameSnippetList,
+	serverPartLocationArgs,
+	serverPartLocations,
 	snippetFile,
 	snippetNamesOfHost,
 	splitLabelSnippets,

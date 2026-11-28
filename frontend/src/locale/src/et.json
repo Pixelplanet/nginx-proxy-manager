@@ -641,6 +641,9 @@
 	"location-check.regex_forward_path": {
 		"defaultMessage": "Ilma nginxi muutujata edastusteed ei saa kasutada regulaaravaldisega asukohaga; kasuta püüdegruppi, näiteks /v1/$1, eemalda edastustee või kasuta prefiksiga asukohta."
 	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Ei teenindata: see võtaks päringud ära asukohalt {path}, mida koodilõik kaitseb, ilma selle koodilõiguta. Anna sellele samad koodilõigud, muuda selle teed või pane koodilõik hostile."
+	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "Selle asukoha täpsemas seadistuses on looksulud tasakaalust väljas."
 	},
@@ -1233,7 +1236,13 @@
 		"defaultMessage": "Koodilõigud"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: selle koodilõik {names} puudub või selle asukoha osa ei saa hosti katta, sest täpsem konfiguratsioon määrab oma asukohad. Loo koodilõik uuesti, vii need asukohad kohandatud asukohtadesse või eemalda koodilõik hostilt."
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: selle koodilõik {names} puudub, selle asukoha osa ei saa hosti katta, sest täpsem konfiguratsioon määrab oma asukohad, või mõni hosti asukoht teenindaks päringuid ilma selleta. Loo koodilõik uuesti, vii need asukohad kohandatud asukohtadesse või eemalda koodilõik hostilt."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "Selle muudatusega ei saa koodilõik kaitsta hosti, mis seda kasutab: üks selle asukohtadest teenindaks päringuid ilma selleta. Muuda kõigepealt neid asukohti."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "Mõni asukoht teenindaks päringuid ilma neid kaitsvate koodilõikudeta: see püüab kinni koodilõigu sisemise asukoha või võtab päringud ära asukohalt, millel on koodilõigud, mida temal pole. Anna sellele samad koodilõigud, muuda selle teed, lülita koodilõikudega regex-asukoha jaoks „Puhverda failid“ välja või pane koodilõik hostile."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Seda kasutab {count} {count, plural, =1 {proksihost} other {proksihosti}}: selle saab kustutada alles siis, kui ükski host seda ei kasuta."
@@ -1309,6 +1318,18 @@
 	},
 	"snippets.server-config.hint": {
 		"defaultMessage": "Lisatakse iga koodilõiku kasutava hosti serveri tasemele, kas hostil endal või mõnel tema kohandatud asukohal. Näiteks sisemine location, kuhu auth_request saadetakse: kirjuta see kujul location ^~ /tee või location = /tee, et ükski hosti regex-location ei saaks selle päringuid kinni püüda."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: sisselülitatud valikuga „Puhverda failid“ teenindaks failide puhver regex-asukoha {by} varasid ilma selle koodilõikudeta. Lülita „Puhverda failid“ välja, kasuta eesliite-asukohta või pane koodilõik hostile."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "Asukoht {path} vastab 503: see võtaks päringud ära asukohalt {by}, millel on koodilõigud, mida temal pole. Anna sellele samad koodilõigud või muuda selle teed."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "Asukoht {path} jäetakse välja: see püüaks kinni päringud koodilõigu osasse {by} (nt autentimise alampäring) ja iga päring võiks läbi pääseda."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: asukoht {path} ei saa hosti koodilõike."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx aktsepteerib koodilõiku (kontrollitud testhostis{count, plural, =0 {} =1 { ja seda kasutavas hostis} other { ja # seda kasutavas hostis}})."

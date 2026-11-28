@@ -235,7 +235,10 @@ export const locationStatusText = (
 	const id = l.code ? LOCATION_CHECK_KEYS[l.code] || `location-check.${l.code}` : undefined;
 	if (hasMessage(id)) {
 		return {
-			text: intl.formatMessage({ id }, { host: params.host ?? "", names: params.names ?? "" }),
+			text: intl.formatMessage(
+				{ id },
+				{ host: params.host ?? "", names: params.names ?? "", path: params.path ?? "" },
+			),
 			detail: params.detail || null,
 		};
 	}

@@ -133,6 +133,19 @@ describe("getHostStatus", () => {
 		expect(getHostStatus(false, blocked).state).toBe("disabled");
 	});
 
+	it("words a location quarantined because it would take requests from one a snippet protects", () => {
+		expect(
+			locationStatusText({
+				status: "quarantined",
+				code: "snippet_conflict",
+				params: { path: "/admin" },
+				message: "Not served: ...",
+			}).text,
+		).toBe(
+			"Not served: it would take requests away from /admin, which a snippet protects, without that snippet. Give it the same snippets, change its path, or put the snippet on the host.",
+		);
+	});
+
 	it("words a location quarantined for a missing snippet with its names", () => {
 		expect(
 			locationStatusText({

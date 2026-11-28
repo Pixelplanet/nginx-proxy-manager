@@ -51,6 +51,11 @@ are the same location, `/x/` is another one) or switch off a custom location wit
 add a location that takes requests away from it (a regex location, or one within its path),
 or from a location of a snippet's server part.
 
+NPM checks this again every time it writes a host's config, reading paths as nginx does
+(`"~^/admin"` is a regex location): a location that would catch a snippet's internal location
+is left out, one that would take requests away from a location with snippets it doesn't have
+answers 503, and the host's status says why. Such a save is refused, also for admins.
+
 A snippet saved before plain prefix and regex locations were refused in server parts is not
 used: every host that uses it (on the host or on a custom location) gets a 503 for every
 request, and its status names the snippet, until the location is changed to `^~` or `=`.

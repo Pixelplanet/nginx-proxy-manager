@@ -270,6 +270,36 @@ describe("snippets on the proxy host form", () => {
 		expect(screen.queryByTestId("snippets-blocked")).toBeNull();
 	});
 
+	it("names the locations that would serve requests without the snippets that protect them", async () => {
+		currentHost = {
+			...host,
+			meta: {
+				nginx_snippets: {
+					applied: ["authelia"],
+					missing: [],
+					unplaced: [],
+					refused: [],
+					blocked: [],
+					shadowed: [
+						{
+							path: '"=/internal/authelia/authz"',
+							by: "location ^~ /internal/authelia/authz",
+							reason: "server_location",
+						},
+						{ path: '"~^/admin"', by: "/admin", reason: "location" },
+					],
+				},
+			},
+		} as any;
+		await open();
+		const shadowed = screen.getAllByTestId("snippets-shadowed");
+		expect(shadowed).toHaveLength(2);
+		expect(shadowed[0]).toHaveTextContent(
+			'Location "=/internal/authelia/authz" is left out: it would catch the requests to the snippet\'s location ^~ /internal/authelia/authz',
+		);
+		expect(shadowed[1]).toHaveTextContent('Location "~^/admin" answers 503: it would take requests away from /admin');
+	});
+
 	it("offers admins a select on each custom location", async () => {
 		currentHost = {
 			...host,

@@ -641,6 +641,9 @@
 	"location-check.regex_forward_path": {
 		"defaultMessage": "Không thể dùng đường dẫn đích không có biến nginx với vị trí dạng biểu thức chính quy; hãy dùng nhóm bắt như /v1/$1, xóa đường dẫn đích hoặc dùng vị trí dạng tiền tố."
 	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Không phục vụ: vị trí này sẽ lấy mất các yêu cầu của {path}, vốn được một đoạn cấu hình bảo vệ, mà không có đoạn cấu hình đó. Hãy gán cho nó cùng các đoạn cấu hình, đổi đường dẫn, hoặc đặt đoạn cấu hình lên host."
+	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "Cấu hình nâng cao của vị trí này có dấu ngoặc nhọn không cân bằng."
 	},
@@ -1233,7 +1236,13 @@
 		"defaultMessage": "Đoạn cấu hình"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: đoạn cấu hình {names} của host bị thiếu, hoặc phần location của nó không thể bao phủ host vì cấu hình nâng cao tự định nghĩa các location riêng. Hãy tạo lại đoạn cấu hình, chuyển các location đó thành vị trí tùy chỉnh, hoặc gỡ đoạn cấu hình khỏi host."
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: đoạn cấu hình {names} của host bị thiếu, phần location của nó không thể bao phủ host vì cấu hình nâng cao tự định nghĩa các location riêng, hoặc một vị trí của host sẽ phục vụ yêu cầu mà không có nó. Hãy tạo lại đoạn cấu hình, chuyển các location đó thành vị trí tùy chỉnh, hoặc gỡ đoạn cấu hình khỏi host."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "Với thay đổi này, đoạn cấu hình không thể bảo vệ một host đang dùng nó: một trong các vị trí của host sẽ phục vụ yêu cầu mà không có nó. Hãy sửa các vị trí đó trước."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "Một vị trí sẽ phục vụ yêu cầu mà không có các đoạn cấu hình bảo vệ chúng: nó bắt location nội bộ của một đoạn cấu hình, hoặc lấy mất yêu cầu của một vị trí có các đoạn cấu hình mà nó không có. Hãy gán cho nó cùng các đoạn cấu hình, đổi đường dẫn, tắt Bộ nhớ đệm tài nguyên cho location regex có đoạn cấu hình, hoặc đặt đoạn cấu hình lên host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "Nó đang được {count} proxy host dùng: chỉ xóa được khi không còn host nào dùng nó."
@@ -1309,6 +1318,18 @@
 	},
 	"snippets.server-config.hint": {
 		"defaultMessage": "Được chèn ở cấp server của mọi host dùng đoạn cấu hình, trên chính host hoặc trên một vị trí tùy chỉnh của nó. Ví dụ location nội bộ mà auth_request gọi tới: hãy viết là location ^~ /đường-dẫn hoặc location = /đường-dẫn, để không location regex nào của host có thể bắt các yêu cầu của nó."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: khi bật Bộ nhớ đệm tài nguyên, bộ nhớ đệm tài nguyên sẽ phục vụ tài nguyên của location regex {by} mà không có các đoạn cấu hình của nó. Hãy tắt Bộ nhớ đệm tài nguyên, dùng location tiền tố, hoặc đặt đoạn cấu hình lên host."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "Vị trí {path} trả về 503: nó sẽ lấy mất các yêu cầu của {by}, vốn có các đoạn cấu hình mà nó không có. Hãy gán cho nó cùng các đoạn cấu hình hoặc đổi đường dẫn."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "Vị trí {path} bị bỏ qua: nó sẽ bắt các yêu cầu tới {by} của đoạn cấu hình (ví dụ yêu cầu con xác thực), và mọi yêu cầu đều có thể lọt qua."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: vị trí {path} không nhận các đoạn cấu hình của host."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx chấp nhận đoạn cấu hình (đã kiểm tra trong một host thử{count, plural, =0 {} other { và trong # host đang dùng nó}})."

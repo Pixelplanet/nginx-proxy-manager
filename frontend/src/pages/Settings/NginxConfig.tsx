@@ -63,7 +63,8 @@ const locationText = (location: NginxRegenerateLocation) => {
 	const detail = params.detail ? `\n${params.detail}` : "";
 	const id = location.code ? LOCATION_CHECK_KEYS[location.code] || `location-check.${location.code}` : "";
 	if (id && hasMessage(id)) {
-		return `${intl.formatMessage({ id }, { host: params.host ?? "", names: params.names ?? "" })}${detail}`;
+		const values = { host: params.host ?? "", names: params.names ?? "", path: params.path ?? "" };
+		return `${intl.formatMessage({ id }, values)}${detail}`;
 	}
 	const fallback = `location-status.${location.status}.default`;
 	if (!location.message && hasMessage(fallback)) {

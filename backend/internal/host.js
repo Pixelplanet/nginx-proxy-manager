@@ -6,6 +6,7 @@ import { findDuplicatePath, matchSavedLocations } from "../lib/nginx-locations.j
 import {
 	checkLocationSnippetChange,
 	checkServerLocationShadowing,
+	describeSnippetConflict,
 	normaliseSnippetList,
 	sameSnippetList,
 	serverPartLocations,
@@ -210,6 +211,49 @@ const internalHost = {
 		if (!opts.admin) {
 			await internalHost.assertServerLocationsKept(data, row);
 		}
+		await internalHost.assertNoSnippetConflicts(data, row);
+	},
+
+	/**
+	 * A save must not create a location that would serve requests without the snippets that protect them (see
+	 * findSnippetConflicts() in lib/nginx-snippets.js, paths read as nginx reads them). The render would
+	 * quarantine that location or block the host (fail closed); the save is refused instead, so nobody (an admin
+	 * neither) sets that up by accident. Conflicts the host already has are left to the render.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertNoSnippetConflicts: async (data, row) => {
+		const merged = Object.assign({}, row || {}, {
+			advanced_config:
+				typeof data.advanced_config === "string" ? data.advanced_config : row?.advanced_config || "",
+			snippets: typeof data.snippets !== "undefined" ? data.snippets : row?.snippets,
+			locations: Array.isArray(data.locations) ? data.locations : row?.locations || [],
+			caching_enabled:
+				typeof data.caching_enabled !== "undefined" ? data.caching_enabled : row?.caching_enabled || false,
+			npm_snippets_expanded: false,
+		});
+		if (!snippetNamesOfHost(merged).length) {
+			return;
+		}
+		const key = (c) => `${c.reason}\n${c.path}\n${c.by}`;
+		const after = (await internalNginx.withSnippets(merged)).npm_snippets?.shadowed || [];
+		if (!after.length) {
+			return;
+		}
+		const before = row ? ((await internalNginx.withSnippets(row)).npm_snippets?.shadowed || []).map(key) : [];
+		const added = after.filter((c) => !before.includes(key(c)));
+		if (!added.length) {
+			return;
+		}
+		const conflicts = added.map((c) => describeSnippetConflict(c)).join("; ");
+		const err = new errs.ValidationError(
+			`A location would serve requests without the snippets that protect them: ${conflicts}. Give it the same snippets, change its path, turn off Cache Assets for a regex location with snippets, or put the snippet on the host`,
+		);
+		err.message_i18n = "snippets.conflict-refused";
+		throw err;
 	},
 
 	/**

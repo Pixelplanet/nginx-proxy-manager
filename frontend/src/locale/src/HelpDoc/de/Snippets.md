@@ -55,6 +55,12 @@ ist eine andere) oder ausschalten, und keine Location hinzufügen, die ihr Anfra
 (eine Regex-Location oder eine innerhalb ihres Pfads) oder einer Location aus dem Server-Teil
 eines Snippets.
 
+NPM prüft das jedes Mal erneut, wenn es die Konfiguration eines Hosts schreibt, und liest Pfade
+so wie nginx (`"~^/admin"` ist eine Regex-Location): eine Location, die die interne Location
+eines Snippets abfangen würde, wird weggelassen, eine, die einer Location mit Snippets, die ihr
+fehlen, Anfragen wegnehmen würde, antwortet mit 503, und der Status des Hosts sagt warum. So ein
+Speichern wird abgelehnt, auch für Admins.
+
 Ein Snippet, das gespeichert wurde, bevor einfache Präfix- und Regex-Locations im Server-Teil
 abgelehnt wurden, wird nicht verwendet: jeder Host, der es verwendet (am Host oder an einer
 Custom Location), bekommt für jede Anfrage 503, und sein Status nennt das Snippet, bis die

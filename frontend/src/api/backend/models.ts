@@ -196,7 +196,7 @@ export interface NginxLocationStatus {
 	// why the location is not ok, worded by the UI (location-check.<code>); null when it is ok or disabled
 	code?: string | null;
 	// host (unresolved), detail (rejected, omitted: nginx's error text, not translated)
-	params?: { host?: string; detail?: string; names?: string } | null;
+	params?: { host?: string; detail?: string; names?: string; path?: string } | null;
 	// the same in English
 	message: string | null;
 }
@@ -516,7 +516,7 @@ export interface NginxRegenerateLocation {
 	status: "quarantined" | "unresolved";
 	// location-check.<code>, with params (host, detail: nginx's error, not translated)
 	code?: string | null;
-	params?: { host?: string; detail?: string; names?: string } | null;
+	params?: { host?: string; detail?: string; names?: string; path?: string } | null;
 	message?: string | null;
 }
 
@@ -607,6 +607,18 @@ export interface NginxSnippetStatus {
 	// the host's own missing and unplaced names and every refused one: while not empty, every request to the host gets a 503. A custom
 	// location with a missing snippet is quarantined instead (code missing_snippet)
 	blocked?: string[];
+	// locations that would serve requests without the snippets that protect them (older servers don't send it)
+	shadowed?: NginxSnippetConflict[];
+}
+
+export interface NginxSnippetConflict {
+	// the location that would take the requests (for asset_cache: the host's asset cache location)
+	path: string;
+	// what it would take them from: the location with the snippets, or the snippet's server part location
+	by: string;
+	// server_location: it is left out; location: it is a 503 stub (code snippet_conflict); asset_cache and
+	// unprotected: the whole host is blocked
+	reason: "server_location" | "location" | "asset_cache" | "unprotected" | string;
 }
 
 export interface NginxSnippetTestResult {

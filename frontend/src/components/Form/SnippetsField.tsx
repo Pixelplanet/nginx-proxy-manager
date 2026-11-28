@@ -73,20 +73,38 @@ export function SnippetsReadOnly({ names }: { names?: string[] }) {
 	);
 }
 
+// why a location would serve requests without the snippets that protect them, see NginxSnippetConflict
+const SHADOWED_KEYS: Record<string, string> = {
+	server_location: "snippets.shadowed.server-location",
+	location: "snippets.shadowed.location",
+	asset_cache: "snippets.shadowed.asset-cache",
+	unprotected: "snippets.shadowed.unprotected",
+};
+
 /**
  * What the server reported about the host's snippets when it last rendered them. Nothing is served without its
  * snippets: the host's own missing (or unplaced) ones block the whole host (503), a missing one on a custom
  * location only that location. A refused one (its server part has a location without ^~ or =) blocks the host
- * wherever it is used.
+ * wherever it is used. A location that would take requests away from what a snippet protects (shadowed) is left
+ * out or replaced by a 503 stub, or the host is blocked.
  */
 export function SnippetsStatus({ status }: { status?: NginxSnippetStatus | null }) {
 	const refused = status?.refused || [];
 	const blocked = (status?.blocked || []).filter((name) => !refused.includes(name));
 	const unplaced = status?.unplaced || [];
 	const elsewhere = (status?.missing || []).filter((name) => !blocked.includes(name));
-	if (!blocked.length && !elsewhere.length && !unplaced.length && !refused.length) return null;
+	const shadowed = status?.shadowed || [];
+	if (!blocked.length && !elsewhere.length && !unplaced.length && !refused.length && !shadowed.length) return null;
 	return (
 		<div className="small mb-3" data-testid="snippets-status">
+			{shadowed.map((c) => (
+				<div className="text-danger" data-testid="snippets-shadowed" key={`${c.reason} ${c.path} ${c.by}`}>
+					<T
+						id={SHADOWED_KEYS[c.reason] || "snippets.shadowed.location"}
+						data={{ path: c.path, by: c.by }}
+					/>
+				</div>
+			))}
 			{refused.length ? (
 				<div className="text-danger" data-testid="snippets-refused">
 					<T id="snippets.refused" data={{ names: formatValueList(refused) }} />

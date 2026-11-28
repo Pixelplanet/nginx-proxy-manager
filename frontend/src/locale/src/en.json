@@ -641,6 +641,9 @@
 	"location-check.regex_forward_path": {
 		"defaultMessage": "A forward path without an nginx variable can't be used with a regular-expression location; use a capture such as /v1/$1, remove the forward path or use a prefix location."
 	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Not served: it would take requests away from {path}, which a snippet protects, without that snippet. Give it the same snippets, change its path, or put the snippet on the host."
+	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "The advanced configuration of this location has unbalanced braces."
 	},
@@ -1233,7 +1236,13 @@
 		"defaultMessage": "Snippets"
 	},
 	"snippets.blocked": {
-		"defaultMessage": "Every request to this host gets a 503: its snippet {names} is missing, or its location part can't cover the host because the advanced configuration defines locations of its own. Create the snippet again, move those locations to custom locations, or take the snippet off the host."
+		"defaultMessage": "Every request to this host gets a 503: its snippet {names} is missing, its location part can't cover the host because the advanced configuration defines locations of its own, or a location of the host would serve requests without it. Create the snippet again, move those locations to custom locations, or take the snippet off the host."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "With this change the snippet can't protect a host that uses it: one of its locations would serve requests without it. Change those locations first."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "A location would serve requests without the snippets that protect them: it catches a snippet's internal location, or takes requests away from a location with snippets it doesn't have. Give it the same snippets, change its path, turn off Cache Assets for a regex location with snippets, or put the snippet on the host."
 	},
 	"snippets.delete-in-use": {
 		"defaultMessage": "It is used by {count} {count, plural, =1 {proxy host} other {proxy hosts}}: it can only be deleted once no host uses it."
@@ -1309,6 +1318,18 @@
 	},
 	"snippets.server-config.hint": {
 		"defaultMessage": "Included at server level of every host that uses the snippet, on the host or on one of its custom locations. For example the internal location an auth_request goes to: write it as location ^~ /path or location = /path, so that no regex location of the host can catch its requests."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Every request to this host gets a 503: with Cache Assets the asset cache would serve the assets of the regex location {by} without its snippets. Turn off Cache Assets, use a prefix location, or put the snippet on the host."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "Location {path} answers 503: it would take requests away from {by}, which has snippets it doesn't have. Give it the same snippets or change its path."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "Location {path} is left out: it would catch the requests to the snippet's {by} (eg. the auth subrequest), and every request could pass."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Every request to this host gets a 503: location {path} doesn't get the host's snippets."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx accepts the snippet (checked in a test host{count, plural, =0 {} =1 { and in the host that uses it} other { and in the # hosts that use it}})."
