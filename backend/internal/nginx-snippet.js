@@ -287,8 +287,9 @@ const internalNginxSnippet = {
 				throw internalNginxSnippet.inUseError(row, "delete");
 			}
 			await nginxSnippetModel.query().where("id", row.id).patch({ is_deleted: 1 });
+			// in the same locked step: a snippet of the same name created right after must keep its files
+			internalNginx.removeSnippetFilesLocked(row.name);
 		});
-		await internalNginx.removeSnippetFiles(row.name);
 		await internalAuditLog.add(access, {
 			action: "deleted",
 			object_type: "nginx-snippet",

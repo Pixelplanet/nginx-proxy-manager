@@ -376,6 +376,37 @@ describe("create, update, delete", () => {
 		assert.equal(audits.at(-1).action, "deleted");
 	});
 
+	it("marks a snippet deleted and removes its files in one locked step", async () => {
+		const row = await internalSnippet.create(access, { name: "locked", server_config: "client_max_body_size 1m;" });
+		const realWithLock = internalNginx.withLock;
+		const realRemove = internalNginx.removeSnippetFilesLocked;
+		let inLock = false;
+		const seen = [];
+		internalNginx.withLock = async (fn) => {
+			inLock = true;
+			try {
+				return await realWithLock(fn);
+			} finally {
+				inLock = false;
+			}
+		};
+		internalNginx.removeSnippetFilesLocked = (name) => {
+			seen.push({ name, inLock });
+			return realRemove(name);
+		};
+		try {
+			await internalSnippet.delete(access, { id: row.id });
+		} finally {
+			internalNginx.withLock = realWithLock;
+			internalNginx.removeSnippetFilesLocked = realRemove;
+		}
+		assert.deepEqual(seen, [{ name: "locked", inLock: true }]);
+		assert.equal(file("/data/nginx/snippets/locked.server.conf"), null);
+		// a snippet of the same name created right after keeps its files
+		await internalSnippet.create(access, { name: "locked", server_config: "client_max_body_size 2m;" });
+		assert.equal(file("/data/nginx/snippets/locked.server.conf"), "client_max_body_size 2m;");
+	});
+
 	it("stores a part of 64 KiB of multibyte text, and refuses one with more bytes", async () => {
 		// 21000 three-byte characters: 63002 bytes, more than a TEXT column on MySQL would hold as characters go
 		const big = `# ${"€".repeat(21000)}`;

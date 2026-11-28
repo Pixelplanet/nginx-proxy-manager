@@ -3788,17 +3788,16 @@ const internalNginx = {
 	},
 
 	/**
-	 * Removes the files of a snippet that no host uses. Only the files, nginx doesn't read them then.
+	 * Removes the files of a snippet that no host uses. Only the files, nginx doesn't read them then. Only call
+	 * this while holding the lock, in the same step that marks the snippet deleted.
 	 *
 	 * @param   {String} name
-	 * @returns {Promise}
 	 */
-	removeSnippetFiles: (name) =>
-		withLock(async () => {
-			for (const part of SNIPPET_PARTS) {
-				internalNginx.deleteFile(snippetFile(name, part));
-			}
-		}),
+	removeSnippetFilesLocked: (name) => {
+		for (const part of SNIPPET_PARTS) {
+			internalNginx.deleteFile(snippetFile(name, part));
+		}
+	},
 
 	/**
 	 * @param   {Object} snippet  {name}
