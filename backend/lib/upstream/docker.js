@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
+import { checkLabelAdvancedConfig, MAX_LABEL_CONFIG_BYTES, splitLabelSnippets } from "../nginx-snippets.js";
 import { isValid as isValidNginxValue } from "../nginx-values.js";
+import { isLabelAdvancedConfigEnabled } from "./config.js";
 import { isValidHost } from "./util.js";
 
 /**
@@ -407,13 +409,41 @@ const parseLabelLocation = (l) => {
 };
 
 /**
+ * Reads the npm.advanced_config label: raw nginx config for the host (or, with npm.path, its custom location).
+ * Only read when NPM_LABEL_ADVANCED_CONFIG is on; otherwise only whether the label is there is kept. The text is
+ * checked here (see checkLabelAdvancedConfig() in lib/nginx-snippets.js) and kept only when it may be offered;
+ * internal/upstream.js shows it to admins only, see applyLabelPolicy() in candidates.js.
+ *
+ * @param   {object} l  the container's labels
+ * @returns {{status: string, text: string|null}|null} null without the label. status: ok, disabled, or why it is
+ *          refused (too_long, lua, include, forbidden_directive, unbalanced_braces)
+ */
+const parseLabelAdvancedConfig = (l) => {
+	const raw = l["npm.advanced_config"];
+	if (typeof raw !== "string" || !raw.trim()) {
+		return null;
+	}
+	if (!isLabelAdvancedConfigEnabled()) {
+		return { status: "disabled", text: null };
+	}
+	// longer than any accepted value: not scanned at all
+	if (raw.length > MAX_LABEL_CONFIG_BYTES) {
+		return { status: "too_long", text: null };
+	}
+	const text = raw.replace(/\r\n?/g, "\n").trim();
+	const check = checkLabelAdvancedConfig(text);
+	return check.code ? { status: check.code, text: null } : { status: "ok", text };
+};
+
+/**
  * Reads the hints from npm.* labels. No other label ever leaves this module.
  * Invalid values are ignored (null / empty).
  *
  * @param   {object} labels
  * @returns {{hide: boolean, port: number|null, scheme: string|null, domains: string[], ignored_domains: string[],
  *            websocket: boolean|null, block_exploits: boolean|null, caching: boolean|null, http2: boolean|null,
- *            path: string|null, forward_path: string|null, ignored_paths: string[]}}
+ *            path: string|null, forward_path: string|null, ignored_paths: string[],
+ *            snippets: {names: string[], ignored: string[]}, advanced_config: {status, text}|null}}
  */
 const parseNpmLabels = (labels) => {
 	const l = labels && typeof labels === "object" ? labels : {};
@@ -432,6 +462,8 @@ const parseNpmLabels = (labels) => {
 		caching: labelBool(l["npm.caching"]),
 		http2: labelBool(l["npm.http2"]),
 		...parseLabelLocation(l),
+		snippets: splitLabelSnippets(l["npm.snippets"]),
+		advanced_config: parseLabelAdvancedConfig(l),
 	};
 };
 
@@ -523,6 +555,11 @@ const containersToCandidates = (containers, { networks, selfId }) => {
 			location_path: hints.path,
 			location_forward_path: hints.forward_path,
 			ignored_paths: hints.ignored_paths,
+			// npm.snippets / npm.advanced_config: what an admin may see of them is decided per request, see
+			// applyLabelPolicy() in candidates.js, which also replaces these internal fields
+			snippets: hints.snippets.names,
+			ignored_snippets: hints.snippets.ignored,
+			label_advanced_config: hints.advanced_config,
 			existing_host_id: null,
 			existing_host_type: null,
 		};
@@ -542,6 +579,8 @@ const containersToCandidates = (containers, { networks, selfId }) => {
 					domain_names: [...suggestion.domain_names],
 					ignored_domains: [...suggestion.ignored_domains],
 					ignored_paths: [...suggestion.ignored_paths],
+					snippets: [...suggestion.snippets],
+					ignored_snippets: [...suggestion.ignored_snippets],
 					forward_host: service,
 				},
 			});

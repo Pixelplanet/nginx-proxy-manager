@@ -107,6 +107,11 @@
 											"location_path": null,
 											"location_forward_path": null,
 											"ignored_paths": [],
+											"snippets": [],
+											"ignored_snippets": [],
+											"snippets_admin_only": false,
+											"advanced_config": null,
+											"advanced_config_status": null,
 											"existing_host_id": null,
 											"existing_host_type": null
 										}
@@ -136,6 +141,11 @@
 											"location_path": "/api/",
 											"location_forward_path": "/",
 											"ignored_paths": [],
+											"snippets": [],
+											"ignored_snippets": [],
+											"snippets_admin_only": false,
+											"advanced_config": null,
+											"advanced_config_status": null,
 											"existing_host_id": null,
 											"existing_host_type": null
 										}

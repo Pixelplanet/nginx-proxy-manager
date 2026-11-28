@@ -72,12 +72,21 @@ const getHealthInterval = () => {
 	return Math.max(MIN_HEALTH_INTERVAL, value);
 };
 
+/**
+ * Raw nginx config from the npm.advanced_config container label is offered to admins only when this is on (off by
+ * default): whoever can start containers next to NPM could otherwise propose nginx config.
+ *
+ * @returns {boolean}
+ */
+const isLabelAdvancedConfigEnabled = () => envBool("NPM_LABEL_ADVANCED_CONFIG", false);
+
 export {
 	DEFAULT_DOCKER_HOST,
 	getDockerHost,
 	getHealthInterval,
 	isDnsDiscoveryEnabled,
 	isDockerDiscoveryEnabled,
+	isLabelAdvancedConfigEnabled,
 	isUpstreamCheckEnabled,
 	toBool,
 };
