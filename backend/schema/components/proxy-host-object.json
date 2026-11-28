@@ -95,7 +95,7 @@
 				},
 				"nginx_snippets": {
 					"type": ["object", "null"],
-					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that can't cover the host because its advanced config defines locations of its own), refused (snippets of the host or an enabled custom location whose server part defines a location without the modifier ^~ or = or a name, which a regex location could catch; saved before this was refused, or a file the part includes changed since; none of their files are included), blocked (the host's own missing and unplaced names, every refused one and those of asset_cache conflicts: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead) and shadowed (locations that would serve requests without the snippets that protect them, paths read as nginx reads them: reason server_location: path catches the requests to the snippet location by, it is left out; location: path takes requests from the location by, which has snippets path doesn't have, it is quarantined with code snippet_conflict; asset_cache: the host's asset cache location takes requests from by, the host is blocked; unprotected: path doesn't get the host's snippets, the host is blocked)",
+					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that can't cover the host because its advanced config defines locations of its own), refused (snippets of the host or an enabled custom location whose server part defines a location without the modifier ^~ or = or a name, which a regex location could catch; saved before this was refused, or a file the part includes changed since; none of their files are included), blocked (the host's own missing and unplaced names, every refused one and those of asset_cache conflicts: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead) and shadowed (locations that would serve requests without the snippets that protect them, paths read as nginx reads them: reason server_location: path catches the requests to the snippet location by, it is left out; location: path takes requests from the location by, which has snippets path doesn't have, it is quarantined with code snippet_conflict; asset_cache: the host's asset cache location takes requests from by, the host is blocked; unprotected: path doesn't get the host's snippets, the host is blocked; acme_challenge: a custom location path within by (/.well-known/acme-challenge/, served without auth for certificate renewals), it is quarantined with code snippet_conflict)",
 					"properties": {
 						"applied": {
 							"type": "array",
@@ -142,7 +142,13 @@
 									},
 									"reason": {
 										"type": "string",
-										"enum": ["server_location", "location", "asset_cache", "unprotected"]
+										"enum": [
+											"server_location",
+											"location",
+											"asset_cache",
+											"unprotected",
+											"acme_challenge"
+										]
 									}
 								}
 							}

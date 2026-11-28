@@ -1319,6 +1319,9 @@
 	"snippets.server-config.hint": {
 		"defaultMessage": "Incluída no nível de servidor de cada host que usa o trecho, no próprio host ou em um de seus locais personalizados. Por exemplo, a location interna para onde vai um auth_request: escreva-a como location ^~ /caminho ou location = /caminho, para que nenhuma location regex do host possa capturar as requisições dela."
 	},
+	"snippets.shadowed.acme-challenge": {
+		"defaultMessage": "O location {path} responde 503: ele fica dentro de {by}, que o NPM serve sem login para renovações de certificado. Mude o caminho."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Toda requisição a este host recebe 503: com Cache de Assets o cache de assets serviria os assets do location regex {by} sem os trechos dele. Desative Cache de Assets, use um location de prefixo ou coloque o trecho no host."
 	},

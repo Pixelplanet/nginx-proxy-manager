@@ -79,6 +79,7 @@ const SHADOWED_KEYS: Record<string, string> = {
 	location: "snippets.shadowed.location",
 	asset_cache: "snippets.shadowed.asset-cache",
 	unprotected: "snippets.shadowed.unprotected",
+	acme_challenge: "snippets.shadowed.acme-challenge",
 };
 
 /**

@@ -92,6 +92,10 @@ location, `"=/x"` an exact one and `"^~/x"` a `^~` one.
 - **A regex custom location with snippets of its own on a host with Cache Assets**: the host's asset
   location comes first in nginx's order and would serve its `*.css`, `*.js`, ... without the snippets. The
   whole host answers **503**. Turn off Cache Assets, use a prefix location, or put the snippet on the host.
+- **A custom location within `/.well-known/acme-challenge/`** (`/.well-known/acme-challenge/x`, `= ...`,
+  `^~ ...`): nginx would pick it instead of NPM's own challenge location, which is served without any login
+  (see [below](#a-snippet-that-is-gone-nothing-is-served-without-it)). On a host that uses snippets it answers
+  **503**.
 
 The host's status names each of these. A save that would cause one of them is refused (also for
 administrators), so they only show up for configurations saved before or outside NPM. At startup, the hosts
@@ -114,13 +118,14 @@ A snippet usually protects an app, so NPM never serves a host or location withou
 when the database is edited by hand or a backup is restored without it. The next time the host is rendered
 (saved, regenerated, or at startup):
 
-- **A snippet of the host itself is missing**: every request to the host gets **503**, before any location
-  is chosen (including custom locations and locations in the advanced configuration). With a Let's Encrypt
-  certificate, `/.well-known/acme-challenge/` still works so the certificate can be renewed: nginx answers
-  those requests from NPM's own challenge location (`location ^~ /.well-known/acme-challenge/`, files from
-  `/data/letsencrypt-acme-challenge`), not from the app. Only a custom location of the host itself inside that
-  path (`= /.well-known/acme-challenge/x`, a longer prefix) would be chosen instead, so don't add one. The
-  host's status is **Error** ("Not served (503)").
+- **A snippet of the host itself is missing**: every request to the host gets **503**. The host is rendered
+  as a bare server: its listen lines and certificate and `location / { return 503; }`, nothing else (no
+  custom locations, no advanced configuration, no snippet parts, no asset cache, no HSTS or forced HTTPS, no
+  `/data/nginx/custom/server_proxy.conf`). With a Let's Encrypt certificate, `/.well-known/acme-challenge/`
+  still works so the certificate can be renewed: nginx answers those requests from NPM's own challenge
+  location (`location ^~ /.well-known/acme-challenge/`, files from `/data/letsencrypt-acme-challenge`), not
+  from the app. A custom location inside that path is refused on hosts with snippets anyway (see
+  [above](#what-npm-checks-every-time-it-renders-a-host)). The host's status is **Error** ("Not served (503)").
 - **A snippet of a custom location is missing**: that location answers **503** (it is quarantined like a
   location nginx rejects, so requests don't fall through to another location), the rest of the host is
   served. The location's status says which snippet is missing.
@@ -286,7 +291,8 @@ whose server part has a plain prefix or regex location), `blocked` (the host's o
 every refused one and those of an `asset_cache` conflict: while it isn't empty the host answers 503) and
 `shadowed` (`{path, by, reason}` for each location that would serve requests without the snippets that
 protect them, see [above](#what-npm-checks-every-time-it-renders-a-host); `reason` is `server_location`,
-`location`, `asset_cache` or `unprotected`). A custom location with a missing snippet has status
+`location`, `asset_cache`, `unprotected` or `acme_challenge` (a custom location within
+`/.well-known/acme-challenge/`, `by` is `^~ /.well-known/acme-challenge/`)). A custom location with a missing snippet has status
 `quarantined` and code `missing_snippet` in `meta.nginx_locations`, with the names in `params.names`; one that
 would take requests away from a protected location has code `snippet_conflict` with that location (or the
 snippet's location line) in `params.path`. A host save that would cause a conflict fails with 400

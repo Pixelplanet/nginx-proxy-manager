@@ -425,6 +425,8 @@ const hasPart = (snippet, part) => `${snippet?.[`${part}_config`] ?? ""}`.trim()
 // the host's asset cache location (conf.d/include/assets.conf, templates/_assets.conf): server level, before every
 // custom location
 const ASSET_CACHE_PATH = "~* ^.*\\.(css|js|jpe?g|gif|png|webp|woff|woff2|eot|ttf|svg|ico|css\\.map|js\\.map)$";
+// served by NPM's own challenge location without any auth (conf.d/include/letsencrypt-acme-challenge.conf)
+const ACME_CHALLENGE_PATH = "/.well-known/acme-challenge/";
 // written into the config of a host that uses snippets: a config without it (or with an older version) was
 // written before these checks and is regenerated at startup, see reconcile() in internal/nginx.js
 const SNIPPETS_GUARD_VERSION = 1;
@@ -580,6 +582,8 @@ const catchesServerLocation = (M, target) => {
  *   its own): the whole host is blocked (503).
  * - unprotected: a location that doesn't get the location parts of the host's snippets (only a defect of NPM
  *   itself could cause it): the whole host is blocked.
+ * - acme_challenge: a custom location within `/.well-known/acme-challenge/`, the path NPM's own challenge location
+ *   serves without any auth (conf.d/include/letsencrypt-acme-challenge.conf): replaced by a 503 stub.
  *
  * @param   {Object} host  the host (caching_enabled)
  * @param   {Array}  locations  the expanded copies of its locations (snippet include lines added)
@@ -635,6 +639,12 @@ const findSnippetConflicts = (host, locations, opts) => {
 		if (hostNames.some((name) => !m.names.includes(name))) {
 			add({ path: m.path, by: m.path, reason: "unprotected" });
 			blocked.push(...hostNames.filter((name) => !m.names.includes(name)));
+		}
+		if (isPrefixLike(m.p) && m.p.uri.startsWith(ACME_CHALLENGE_PATH)) {
+			add({ path: m.path, by: `^~ ${ACME_CHALLENGE_PATH}`, reason: "acme_challenge" });
+			if (!quarantine.has(m.index)) {
+				quarantine.set(m.index, { by: `^~ ${ACME_CHALLENGE_PATH}`, stub: true });
+			}
 		}
 	}
 
@@ -1116,6 +1126,8 @@ const describeSnippetConflict = (conflict) => {
 			return `location ${conflict.path} takes requests away from location ${conflict.by}, which has snippets it doesn't have`;
 		case "asset_cache":
 			return `the asset cache location (Cache Assets) takes requests away from location ${conflict.by}, which has snippets of its own`;
+		case "acme_challenge":
+			return `location ${conflict.path} is within ${conflict.by.replace(/^\^~ /, "")}, which NPM serves for certificate renewals without any auth`;
 		default:
 			return `location ${conflict.path} doesn't get the host's snippets`;
 	}
@@ -1138,6 +1150,7 @@ const snippetNamesOfHost = (host) => {
 };
 
 export {
+	ACME_CHALLENGE_PATH,
 	ASSET_CACHE_PATH,
 	advancedDefinesLocation,
 	checkLabelAdvancedConfig,

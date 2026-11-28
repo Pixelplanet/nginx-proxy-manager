@@ -1307,6 +1307,9 @@
 	"snippets.server-config.hint": {
 		"defaultMessage": "Wird auf Server-Ebene jedes Hosts eingebunden, der das Snippet verwendet, am Host oder an einem seiner Custom Locations. Zum Beispiel die interne Location, an die ein auth_request geht: schreibe sie als location ^~ /pfad oder location = /pfad, damit keine Regex-Location des Hosts ihre Anfragen abfangen kann."
 	},
+	"snippets.shadowed.acme-challenge": {
+		"defaultMessage": "Location {path} antwortet mit 503: sie liegt in {by}, das NPM für Zertifikatserneuerungen ohne Anmeldung ausliefert. Ändere ihren Pfad."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: mit „Cache Assets“ würde der Asset-Cache die Assets der Regex-Location {by} ohne ihre Snippets ausliefern. Schalte „Cache Assets“ aus, nutze eine Präfix-Location oder lege das Snippet auf den Host."
 	},

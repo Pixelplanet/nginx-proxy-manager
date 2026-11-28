@@ -1319,6 +1319,9 @@
 	"snippets.server-config.hint": {
 		"defaultMessage": "Được chèn ở cấp server của mọi host dùng đoạn cấu hình, trên chính host hoặc trên một vị trí tùy chỉnh của nó. Ví dụ location nội bộ mà auth_request gọi tới: hãy viết là location ^~ /đường-dẫn hoặc location = /đường-dẫn, để không location regex nào của host có thể bắt các yêu cầu của nó."
 	},
+	"snippets.shadowed.acme-challenge": {
+		"defaultMessage": "Vị trí {path} trả về 503: nó nằm trong {by}, nơi NPM phục vụ việc gia hạn chứng chỉ mà không cần đăng nhập. Hãy đổi đường dẫn."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: khi bật Bộ nhớ đệm tài nguyên, bộ nhớ đệm tài nguyên sẽ phục vụ tài nguyên của location regex {by} mà không có các đoạn cấu hình của nó. Hãy tắt Bộ nhớ đệm tài nguyên, dùng location tiền tố, hoặc đặt đoạn cấu hình lên host."
 	},

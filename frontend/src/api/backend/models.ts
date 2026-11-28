@@ -616,9 +616,9 @@ export interface NginxSnippetConflict {
 	path: string;
 	// what it would take them from: the location with the snippets, or the snippet's server part location
 	by: string;
-	// server_location: it is left out; location: it is a 503 stub (code snippet_conflict); asset_cache and
-	// unprotected: the whole host is blocked
-	reason: "server_location" | "location" | "asset_cache" | "unprotected" | string;
+	// server_location: it is left out; location and acme_challenge (within /.well-known/acme-challenge/): it is a
+	// 503 stub (code snippet_conflict); asset_cache and unprotected: the whole host is blocked
+	reason: "server_location" | "location" | "asset_cache" | "unprotected" | "acme_challenge" | string;
 }
 
 export interface NginxSnippetTestResult {

@@ -403,6 +403,37 @@ describe('Nginx snippets', () => {
 		});
 	});
 
+	it('Should refuse a location within the ACME challenge path of a host with snippets', () => {
+		const refused = (data) => {
+			expect(data.error.code).to.equal(400);
+			expect(data.error.message_i18n).to.equal('snippets.conflict-refused');
+		};
+		createSnippet({
+			name:            'cy-guard',
+			server_config:   'location ^~ /internal/cy-guard {\n  internal;\n  return 204;\n}',
+			location_config: 'auth_request /internal/cy-guard;\nadd_header X-Cy-Guard 1;',
+		}).then((guard) => {
+			// a custom location within the ACME challenge path of a host with snippets
+			cy.task('backendApiPost', {
+				token: token,
+				path:  '/api/nginx/proxy-hosts',
+				data:  proxyHost('cy-bypass-acme.example.com', { snippets: ['cy-guard'] }),
+			}).then((host) => {
+				expect(host.meta.nginx_online).to.equal(true);
+				for (const tok of [userToken, token]) {
+					cy.task('backendApiPut', {
+						token:         tok,
+						path:          `/api/nginx/proxy-hosts/${host.id}`,
+						data:          { locations: [location('/.well-known/acme-challenge/x', { forward_path: '/' })] },
+						returnOnError: true,
+					}).then(refused);
+				}
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+			});
+			cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${guard.id}` });
+		});
+	});
+
 	it('Should protect a host and a custom location with an Authelia style snippet', () => {
 		cy.task('exec', {
 			command:           `curl --noproxy '*' -s -m 3 -o /dev/null -w '%{http_code}' http://sso-app:8088/`,

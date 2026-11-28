@@ -652,6 +652,30 @@ describe("render-time snippet enforcement (findSnippetConflicts)", () => {
 		assert.equal(stateOf(cached, 0), null);
 	});
 
+	it("stubs a custom location within the ACME challenge path on hosts with snippets (rv6 T1)", () => {
+		for (const path of [
+			"/.well-known/acme-challenge/x",
+			"= /.well-known/acme-challenge/x",
+			'"^~/.well-known/acme-challenge/a/"',
+		]) {
+			for (const host of [
+				expand({ snippets: ["authelia"], locations: [loc(path)] }),
+				expand({ locations: [loc("/admin", { snippets: ["authelia"] }), loc(path)] }),
+			]) {
+				const index = host.locations.length - 1;
+				assert.deepEqual(reasons(host), [`acme_challenge ${path} <- ^~ /.well-known/acme-challenge/`], path);
+				assert.equal(stateOf(host, index).code, "snippet_conflict");
+				assert.equal(stateOf(host, index).stub, true);
+				assert.equal(host.npm_snippets_blocked, false);
+			}
+		}
+		// shorter paths lose to NPM's challenge location, regex ones too; hosts without snippets aren't checked
+		for (const path of ["/.well-known/acme-challenge", "/.well-known", "~ ^/.well-known/acme-challenge/"]) {
+			assert.deepEqual(reasons(expand({ snippets: ["authelia"], locations: [loc(path)] })), [], path);
+		}
+		assert.deepEqual(reasons(expand({ locations: [loc("/.well-known/acme-challenge/x")] })), []);
+	});
+
 	it("doesn't check hosts without snippets", () => {
 		const host = expand({ locations: [loc("/admin"), loc("~ ^/")] });
 		assert.deepEqual(host.npm_snippets.shadowed, []);

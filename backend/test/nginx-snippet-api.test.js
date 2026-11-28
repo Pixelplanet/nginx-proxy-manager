@@ -588,10 +588,10 @@ describe("rendered host configs", () => {
 		}
 	});
 
-	// the server-level statements before the first location or include of the advanced config
+	// the minimal server of a blocked host, from its comment to the end
 	const blockStatement = (text) => {
 		const start = text.indexOf("# npm: a snippet this host uses is missing");
-		return start === -1 ? null : text.slice(start, text.indexOf("# npm-advanced-config-begin"));
+		return start === -1 ? null : text.slice(start);
 	};
 
 	it("answers every request to a host with 503 when one of its own snippets is missing", async () => {
@@ -600,10 +600,11 @@ describe("rendered host configs", () => {
 		assert.ok(!text.includes("ghost"));
 		const block = blockStatement(text);
 		assert.ok(block, text);
-		assert.match(block, /^\s*return 503;$/m);
-		// at server level, before the asset location, the advanced config and every location
-		assert.ok(text.indexOf("return 503;") < text.indexOf("location ~* ^.*\\.(css|js"), text);
-		assert.ok(text.indexOf("return 503;") < text.indexOf("location / {"), text);
+		assert.match(block, /location \/ \{\s*return 503;\s*\}/);
+		// nothing else of the host: no asset location, no snippet, no proxy_pass
+		assert.ok(!text.includes("location ~*"), text);
+		assert.ok(!text.includes("/data/nginx/snippets/"), text);
+		assert.ok(!text.includes("proxy.conf"), text);
 		const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), { reload: false });
 		assert.deepEqual(meta.nginx_snippets, {
 			applied: ["authelia"],
@@ -674,8 +675,46 @@ describe("rendered host configs", () => {
 			certificate: { id: 7, provider: "letsencrypt" },
 		});
 		const block = blockStatement(text);
-		assert.match(block, /if \(\$uri !~ "\^\/\\\.well-known\/acme-challenge\/"\) \{\s*return 503;\s*\}/);
+		assert.match(block, /location \/ \{\s*return 503;\s*\}/);
 		assert.ok(text.includes("include conf.d/include/letsencrypt-acme-challenge.conf;"));
+	});
+
+	it("renders a blocked host as a minimal server: no custom location, advanced config or asset location (rv6 T1)", async () => {
+		// a user's location inside the challenge path was chosen over NPM's challenge location and served the app
+		// past the 503 of a blocked host
+		const id = await insertHost({
+			snippets: ["ghost"],
+			caching_enabled: 1,
+			advanced_config: "location ~ ^/adv { proxy_pass http://127.0.0.1:8081; }",
+			locations: [
+				loc("/.well-known/acme-challenge/x", { forward_path: "/" }),
+				loc("= /.well-known/acme-challenge/y"),
+			],
+		});
+		const host = await hostRow(id);
+		const text = await internalNginx.generateConfig("proxy_host", {
+			...host,
+			certificate_id: 7,
+			certificate: { id: 7, provider: "letsencrypt" },
+			ssl_forced: 1,
+			hsts_enabled: 1,
+		});
+		const server = text.slice(text.indexOf("server {"));
+		const locations = server.match(/^\s*location [^{]*\{/gm).map((l) => l.trim());
+		assert.deepEqual(locations, ["location / {"], server);
+		assert.ok(server.includes("include conf.d/include/letsencrypt-acme-challenge.conf;"));
+		for (const absent of [
+			"acme-challenge/x",
+			"acme-challenge/y",
+			"^/adv",
+			"proxy_pass",
+			"Strict-Transport-Security",
+			"force-ssl",
+			"server_proxy",
+			"assets.conf",
+		]) {
+			assert.ok(!server.includes(absent), `${absent} in:\n${server}`);
+		}
 	});
 
 	it("doesn't block a host whose snippets all exist", async () => {
@@ -1260,6 +1299,41 @@ describe("render-time snippet enforcement", () => {
 			row.locations.map((l) => l.path),
 			["/api"],
 		);
+	});
+
+	it("refuses a location within the ACME challenge path on hosts with snippets, and renders it as a stub (rv6 T1)", async () => {
+		const user = userAccess();
+		const acme = loc("/.well-known/acme-challenge/x", { forward_path: "/" });
+		const refused = (err) =>
+			err instanceof errs.ValidationError && err.message_i18n === "snippets.conflict-refused";
+		// a host served with its snippet, and one blocked by a missing one
+		const served = await insertHost({ snippets: ["authelia"], locations: [loc("/api")] });
+		const blocked = await insertHost({ snippets: ["ghost"] });
+		for (const id of [served, blocked]) {
+			await assert.rejects(internalProxyHost.update(user, { id, locations: [loc("/api"), acme] }), refused);
+			await assert.rejects(internalProxyHost.update(access, { id, locations: [loc("/api"), acme] }), refused);
+			assert.ok(!(await hostRow(id)).locations.some((l) => l.path.includes("acme")));
+		}
+		await assert.rejects(
+			internalProxyHost.create(access, payload({ locations: [loc("/admin", { snippets: ["authelia"] }), acme] })),
+			refused,
+		);
+		// stored anyway: a 503 stub on a host that is served
+		const stored = await insertHost({ snippets: ["authelia"], locations: [acme] });
+		const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(stored), {
+			reload: false,
+		});
+		assert.deepEqual(meta.nginx_snippets.shadowed, [
+			{ path: "/.well-known/acme-challenge/x", by: "^~ /.well-known/acme-challenge/", reason: "acme_challenge" },
+		]);
+		assert.equal(meta.nginx_locations[0].code, "snippet_conflict");
+		const text = file(`/data/nginx/proxy_host/${stored}.conf`);
+		const stub = statementsOf(text, "location /.well-known/acme-challenge/x {");
+		assert.match(stub, /return 503;/);
+		assert.ok(!stub.includes("proxy_pass"), stub);
+		// hosts without snippets keep upstream's behaviour
+		const plain = await internalProxyHost.create(user, payload({ locations: [acme] }));
+		assert.equal((await hostRow(plain.id)).locations.length, 1);
 	});
 
 	it("regenerates hosts with snippets at startup when their config predates the checks, also without reconcile", async () => {

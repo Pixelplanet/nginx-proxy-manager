@@ -287,17 +287,25 @@ describe("snippets on the proxy host form", () => {
 							reason: "server_location",
 						},
 						{ path: '"~^/admin"', by: "/admin", reason: "location" },
+						{
+							path: "/.well-known/acme-challenge/x",
+							by: "^~ /.well-known/acme-challenge/",
+							reason: "acme_challenge",
+						},
 					],
 				},
 			},
 		} as any;
 		await open();
 		const shadowed = screen.getAllByTestId("snippets-shadowed");
-		expect(shadowed).toHaveLength(2);
+		expect(shadowed).toHaveLength(3);
 		expect(shadowed[0]).toHaveTextContent(
 			'Location "=/internal/authelia/authz" is left out: it would catch the requests to the snippet\'s location ^~ /internal/authelia/authz',
 		);
 		expect(shadowed[1]).toHaveTextContent('Location "~^/admin" answers 503: it would take requests away from /admin');
+		expect(shadowed[2]).toHaveTextContent(
+			"Location /.well-known/acme-challenge/x answers 503: it is within ^~ /.well-known/acme-challenge/",
+		);
 	});
 
 	it("offers admins a select on each custom location", async () => {

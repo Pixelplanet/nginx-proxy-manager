@@ -1319,6 +1319,9 @@
 	"snippets.server-config.hint": {
 		"defaultMessage": "Lisatakse iga koodilõiku kasutava hosti serveri tasemele, kas hostil endal või mõnel tema kohandatud asukohal. Näiteks sisemine location, kuhu auth_request saadetakse: kirjuta see kujul location ^~ /tee või location = /tee, et ükski hosti regex-location ei saaks selle päringuid kinni püüda."
 	},
+	"snippets.shadowed.acme-challenge": {
+		"defaultMessage": "Asukoht {path} vastab 503: see asub teel {by}, mida NPM serveerib sertifikaatide uuendamiseks ilma sisselogimiseta. Muuda selle teed."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: sisselülitatud valikuga „Puhverda failid“ teenindaks failide puhver regex-asukoha {by} varasid ilma selle koodilõikudeta. Lülita „Puhverda failid“ välja, kasuta eesliite-asukohta või pane koodilõik hostile."
 	},
