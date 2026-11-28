@@ -569,7 +569,7 @@ const internalHost = {
 		try {
 			const row = await internalNginx.withLock(async () => {
 				const before = await model.query().where("id", id).first();
-				const values = typeof patch === "function" ? patch(before || {}) : patch;
+				const values = typeof patch === "function" ? await patch(before || {}) : patch;
 				await model.query().where("id", id).patch(values);
 				patched = true;
 				const updated = await fetch();

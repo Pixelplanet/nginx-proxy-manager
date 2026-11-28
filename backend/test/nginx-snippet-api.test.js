@@ -1232,6 +1232,36 @@ describe("render-time snippet enforcement", () => {
 		});
 	});
 
+	it("checks a user's update again against the row under the lock (update race)", async () => {
+		const user = userAccess();
+		const id = await insertHost({ locations: [loc("/api")] });
+		const withLock = internalNginx.withLock;
+		let raced = false;
+		internalNginx.withLock = async (fn) => {
+			if (!raced) {
+				raced = true;
+				// an admin adds the snippet between the user's checks and the locked patch
+				await db("proxy_host")
+					.where("id", id)
+					.update({ snippets: JSON.stringify(["authelia"]) });
+			}
+			return withLock(fn);
+		};
+		try {
+			await assert.rejects(
+				internalProxyHost.update(user, { id, locations: [loc("/api"), loc("= /internal/authelia/authz")] }),
+				errs.PermissionError,
+			);
+		} finally {
+			internalNginx.withLock = withLock;
+		}
+		const row = await hostRow(id);
+		assert.deepEqual(
+			row.locations.map((l) => l.path),
+			["/api"],
+		);
+	});
+
 	it("regenerates hosts with snippets at startup when their config predates the checks, also without reconcile", async () => {
 		const id = await insertHost({ snippets: ["authelia"], locations: [loc('"=/internal/authelia/authz"')] });
 		// as an older version wrote it: no guard marker, the planted location served
