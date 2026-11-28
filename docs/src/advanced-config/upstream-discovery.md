@@ -81,6 +81,8 @@ host field of a proxy host, they fill in the rest of the form:
 | `npm.hide` | `npm.hide=true` | Never suggest this container, also not through DNS discovery (see below) |
 | `npm.path` | `npm.path=/api/` | The custom location path the container expects to be served under, on the host for its `npm.domain` (see [Frontend and API on one domain](#frontend-and-api-on-one-domain)) |
 | `npm.forward_path` | `npm.forward_path=/` | With `npm.path`: the path sent to the container. `/` strips the location path (`/api/users` arrives as `/users`); left out, the request path is passed on unchanged |
+| `npm.snippets` | `npm.snippets=authelia` | [Nginx snippets](/advanced-config/snippets) for the host (or, with `npm.path`, its custom location), comma and/or space separated. They must exist in NPM; administrators only (see [Snippets and advanced configuration](#snippets-and-advanced-configuration)) |
+| `npm.advanced_config` | `npm.advanced_config=client_max_body_size 50m;` | Advanced configuration for the host (or, with `npm.path`, its custom location). Off unless the server sets `NPM_LABEL_ADVANCED_CONFIG=true`; administrators only |
 
 `npm.hide` needs Docker discovery: DNS discovery can't read labels, so it leaves out the names and
 addresses Docker discovery reports as hidden. With DNS discovery alone, or while Docker discovery
@@ -140,6 +142,41 @@ already in use".
 
 NPM never creates or changes hosts by itself because of labels; they are only read to fill in the
 form, and nothing is saved until you save.
+
+#### Snippets and advanced configuration
+
+Two labels bring nginx configuration along. Both are only for administrators, like snippets and advanced
+configuration themselves.
+
+- **`npm.snippets`** names [snippets](/advanced-config/snippets) an administrator has created in NPM, for
+  example `npm.snippets: "authelia"` for an app behind SSO. A label can't create a snippet or change one.
+  When an administrator picks the container on a new proxy host, the host's snippets are filled in while
+  that field is still empty (for a container with `npm.path`: the custom location's snippets, also when the
+  ready-made location is added). Names that don't exist (or aren't valid names) are left out and shown under
+  the container. For other users the label is ignored, and the form says that an administrator has to add
+  the snippets.
+- **`npm.advanced_config`** carries raw nginx configuration. It is **off by default**: whoever can start
+  containers next to NPM could otherwise propose nginx configuration. With `NPM_LABEL_ADVANCED_CONFIG=true`
+  on the NPM container, administrators get the label's text when they pick the container, and it fills in
+  the host's advanced configuration (or the custom location's, with `npm.path`) only when that is still
+  empty. A banner in the form says that the configuration comes from a container label: review it before
+  you save, nothing is saved before you do. The text is refused (and shown as ignored, with the reason) when
+  it is longer than 16 KiB, contains any Lua (`*_by_lua*` directives and blocks, `lua_*`), an `include`, or
+  a log/include path that advanced configuration doesn't allow. While the switch is off, NPM only says that
+  the container has such a label, never its content.
+
+```yaml
+services:
+  wiki:
+    image: example/wiki
+    networks: [npm_default]
+    labels:
+      npm.domain: "wiki.example.com"
+      npm.port: "3000"
+      npm.snippets: "authelia"              # created by an administrator under Hosts > Snippets
+      npm.advanced_config: |                # only with NPM_LABEL_ADVANCED_CONFIG=true
+        client_max_body_size 50m;
+```
 
 #### Frontend and API on one domain
 
@@ -416,6 +453,7 @@ seconds. `NPM_UPSTREAM_CHECK=false` switches it off as well.
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker API address: `unix:///path/to/socket` or `tcp://host:port` |
 | `NPM_UPSTREAM_CHECK` | `true` | Allow reachability checks (form badges and health monitor) |
 | `NPM_UPSTREAM_HEALTH_INTERVAL` | `60` | Seconds between health monitor rounds; `0` turns it off |
+| `NPM_LABEL_ADVANCED_CONFIG` | `false` | Offer the `npm.advanced_config` label's nginx configuration to administrators when they pick a container |
 
 `NPM_LOCATION_DYNAMIC_DNS` (whether custom locations resolve their host at request time) and
 `NPM_RECONCILE_ON_START` (startup repair of host configurations) are covered on the custom locations

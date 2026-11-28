@@ -87,6 +87,7 @@ export default defineConfig({
 						items: [
 							{ text: "Custom Locations", link: "/advanced-config/locations" },
 							{ text: "Upstream Discovery", link: "/advanced-config/upstream-discovery" },
+							{ text: "Nginx Snippets", link: "/advanced-config/snippets" },
 						],
 					},
 					{ text: "Upgrading", link: "/upgrading/" },

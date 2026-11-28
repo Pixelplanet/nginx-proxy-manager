@@ -1,0 +1,205 @@
+---
+outline: deep
+---
+
+# Nginx Snippets
+
+A snippet is a named piece of nginx configuration that administrators write once and put on as many
+proxy hosts (or single custom locations) as they like. The typical use is single sign-on through an
+auth proxy such as [Authelia](https://www.authelia.com/) or [Authentik](https://goauthentik.io/): every
+protected app needs the same `auth_request` lines, and changing them in one place updates every host.
+
+Snippets are managed under **Hosts > Snippets**. Only administrators can see that page, create or change
+snippets, or put them on hosts. Other users can still edit a host that uses snippets: its snippets stay as
+they are.
+
+## The two parts of a snippet
+
+SSO setups need configuration in two places, so a snippet has two parts. Either can be empty.
+
+| Part | Where it goes | Typical content |
+|---|---|---|
+| Server part | Once at server level of every host that uses the snippet (on the host or on one of its custom locations) | The internal location the `auth_request` subrequest goes to |
+| Location part | Inside each location that uses the snippet | `auth_request`, `auth_request_set`, `proxy_set_header Remote-User ...`, `error_page 401 =302 ...` |
+
+Where the location part goes:
+
+- **Snippets of a host** (Details tab of the host): the host's main location. That is the generated
+  `location /`, or a custom location at `/` if you have one, since it takes the place of the generated one.
+  With **Cache Assets** on, the asset location (`*.css`, `*.js`, images, fonts) gets it as well, so assets
+  can't be fetched past the login.
+- **Snippets of a custom location** (on its card in the Custom Locations tab): that location, including its
+  cached asset copy.
+
+If the host's own advanced configuration defines `location /`, the location parts of the host's snippets
+would apply nowhere, so such a save is refused, and so is a change to a snippet that would add a location
+part to such a host. Use a custom location at `/` instead of the one in the advanced configuration (it gets
+the host's snippets), or take the snippet off the host.
+
+## A snippet that is gone: nothing is served without it
+
+A snippet usually protects an app, so NPM never serves a host or location without the snippets it names
+(fail closed). A snippet in use can't be deleted or renamed, but its row can still disappear, for example
+when the database is edited by hand or a backup is restored without it. The next time the host is rendered
+(saved, regenerated, or at startup):
+
+- **A snippet of the host itself is missing**: every request to the host gets **503**, before any location
+  is chosen (including custom locations and locations in the advanced configuration). With a Let's Encrypt
+  certificate, `/.well-known/acme-challenge/` still works so the certificate can be renewed. The host's
+  status is **Error** ("Not served (503)").
+- **A snippet of a custom location is missing**: that location answers **503** (it is quarantined like a
+  location nginx rejects, so requests don't fall through to another location), the rest of the host is
+  served. The location's status says which snippet is missing.
+- The same applies to a host that was saved with the location part of its snippets applying nowhere
+  (before such saves were refused): the whole host answers 503.
+
+To fix it, create the snippet again with the same name, or (as an administrator) take the name off the host
+or location and save. Regenerating all configs (**Settings > Nginx**) lists such hosts under warnings.
+
+A custom location that uses snippets is never left out of the config: when nginx rejects even its 503
+placeholder, the host is not served (it is taken offline, a save is refused) rather than letting the
+location's requests reach the host's main location without the snippet.
+
+The parts are written to `/data/nginx/snippets/<name>.server.conf` and `/data/nginx/snippets/<name>.location.conf`
+and the host configs include them. The database is the source of truth: the files are rewritten from it
+when NPM starts and when all host configs are regenerated, so don't edit them by hand.
+
+## Saving and testing
+
+A snippet is checked before it is saved:
+
+- the name: lower case letters, digits, `_` and `-`, starting with a letter or digit, at most 64 characters
+- the same rules as advanced configuration for `include`, `access_log` and `error_log` (no writing into or
+  including other hosts' generated configs), and braces `{ }` must be balanced in each part
+- then `nginx -t`: the new files are written, every enabled host that uses the snippet is regenerated, and a
+  test host uses it on its main location and on a custom location (so a new snippet is checked where it will
+  go, too). When nginx rejects it, all files are put back and nothing is saved; the error says which part
+  and which line.
+
+**Test** in the snippet dialog runs the same checks without saving anything.
+
+A snippet that hosts use can't be deleted or renamed: the dialog lists the hosts. Take the snippet off
+them first. Changes are recorded in the audit log.
+
+Snippets are trusted configuration, like advanced configuration: whatever an administrator writes into one
+runs in nginx for every host that uses it.
+
+## Example: Authelia
+
+Authelia (4.38 and later) answers nginx's `auth_request` at `/api/authz/auth-request`. With Authelia
+reachable from NPM as `authelia:9091` and its portal at `https://auth.example.com`, create a snippet named
+`authelia`:
+
+**Server part**
+
+```nginx
+location /internal/authelia/authz {
+    internal;
+    proxy_pass http://authelia:9091/api/authz/auth-request;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Original-Method $request_method;
+    proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+**Location part**
+
+```nginx
+auth_request /internal/authelia/authz;
+
+# who logged in, for the app
+auth_request_set $user $upstream_http_remote_user;
+auth_request_set $groups $upstream_http_remote_groups;
+auth_request_set $name $upstream_http_remote_name;
+auth_request_set $email $upstream_http_remote_email;
+# always set: a client can't send its own Remote-User past the proxy
+proxy_set_header Remote-User $user;
+proxy_set_header Remote-Groups $groups;
+proxy_set_header Remote-Name $name;
+proxy_set_header Remote-Email $email;
+
+# not logged in: to the portal, and back afterwards
+auth_request_set $redirection_url $upstream_http_location;
+error_page 401 =302 $redirection_url;
+```
+
+Authelia sends the portal URL (with the address to come back to) in the `Location` header of its 401 answer
+when its session cookie domain and `authelia_url` are configured; with older versions write the URL yourself:
+`error_page 401 =302 https://auth.example.com/?rd=$scheme://$http_host$request_uri;`.
+
+Then pick `authelia` under **Snippets** on the hosts to protect, or on a custom location (for example
+`/admin`) to protect only that part.
+
+## Example: Authentik
+
+For Authentik's embedded outpost reachable as `authentik-server:9000`:
+
+**Server part**
+
+```nginx
+location /outpost.goauthentik.io {
+    proxy_pass http://authentik-server:9000/outpost.goauthentik.io;
+    proxy_set_header Host $host;
+    proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+    add_header Set-Cookie $auth_cookie;
+    auth_request_set $auth_cookie $upstream_http_set_cookie;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+}
+
+location @goauthentik_proxy_signin {
+    internal;
+    add_header Set-Cookie $auth_cookie;
+    return 302 /outpost.goauthentik.io/start?rd=$scheme://$http_host$request_uri;
+}
+```
+
+**Location part**
+
+```nginx
+auth_request /outpost.goauthentik.io/auth/nginx;
+error_page 401 = @goauthentik_proxy_signin;
+auth_request_set $auth_cookie $upstream_http_set_cookie;
+add_header Set-Cookie $auth_cookie;
+
+auth_request_set $authentik_username $upstream_http_x_authentik_username;
+auth_request_set $authentik_groups $upstream_http_x_authentik_groups;
+auth_request_set $authentik_email $upstream_http_x_authentik_email;
+proxy_set_header X-authentik-username $authentik_username;
+proxy_set_header X-authentik-groups $authentik_groups;
+proxy_set_header X-authentik-email $authentik_email;
+```
+
+## From container labels
+
+A container can ask for snippets with the `npm.snippets` label (comma or space separated names), see
+[Upstream Discovery](/advanced-config/upstream-discovery#labels). The snippets must exist in NPM: an
+administrator creates them, the label only names them. When an administrator picks the container in a new
+proxy host, its snippets are filled in (on the custom location, for a container with `npm.path`); names that
+don't exist are shown as ignored. For other users the label is ignored, with a hint that an administrator has
+to add the snippets.
+
+```yaml
+services:
+  wiki:
+    image: example/wiki
+    networks: [npm_default]
+    labels:
+      npm.domain: "wiki.example.com"
+      npm.port: "3000"
+      npm.snippets: "authelia"
+```
+
+## API
+
+`GET`, `POST /api/nginx/snippets`, `GET`, `PUT`, `DELETE /api/nginx/snippets/{id}` and
+`POST /api/nginx/snippets/test` (admin only). Proxy hosts have a `snippets` list of names, and so does each
+entry of their `locations`. A host's `meta.nginx_snippets` shows the snippets as last rendered: `applied`,
+`missing` (names with no snippet, on the host or a location), `unplaced` (location parts of the host's
+snippets that apply nowhere) and `blocked` (the host's own missing and unplaced names: while it isn't empty
+the host answers 503). A custom location with a missing snippet has status `quarantined` and code
+`missing_snippet` in `meta.nginx_locations`, with the names in `params.names`. A snippet save that would
+leave a location part nowhere fails with 400 and `error.details.kind` `snippet_unplaced` (the hosts), a part
+that can't be saved with `snippet_part` (`part`, `code`).

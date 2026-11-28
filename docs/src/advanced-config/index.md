@@ -191,6 +191,10 @@ You can add your custom configuration snippet files at `/data/nginx/custom` as f
 
 Every file is optional.
 
+To put the same configuration on some hosts only (or on single custom locations), for example the
+`auth_request` lines of an SSO setup, use [Nginx Snippets](/advanced-config/snippets) instead: they are
+managed in the UI and checked with `nginx -t` before they are saved.
+
 
 ## Regenerating all host configs
 

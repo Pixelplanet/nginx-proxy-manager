@@ -345,7 +345,8 @@ requests and sets them when it writes the host's config:
 | `nginx_err` | Why the host is offline, otherwise `null` |
 | `nginx_details` | The structured details of the failure (same shape as `error.details` above), otherwise `null` |
 | `nginx_checked_at` | When the config was last written |
-| `nginx_locations` | Proxy hosts only: one entry per custom location, `{ index, path, status, mode, code, params, message }`. `code` says why a location isn't `ok` (`empty_path`, `empty_host`, `invalid_host`, `invalid_path`, `unbalanced_braces`, `regex_forward_path`, `named_forward_path`, `unresolved`, `rejected`, `omitted`; more may be added), `params` holds its values (`host`, or nginx's error as `detail`), `message` is the same in English |
+| `nginx_locations` | Proxy hosts only: one entry per custom location, `{ index, path, status, mode, code, params, message }`. `code` says why a location isn't `ok` (`empty_path`, `empty_host`, `invalid_host`, `invalid_path`, `unbalanced_braces`, `regex_forward_path`, `named_forward_path`, `unresolved`, `rejected`, `omitted`, `missing_snippet`; more may be added), `params` holds its values (`host`, nginx's error as `detail`, or the missing [snippets](/advanced-config/snippets) as `names`), `message` is the same in English |
+| `nginx_snippets` | Proxy hosts only: the [snippets](/advanced-config/snippets#api) as last rendered, `{ applied, missing, unplaced, blocked }` |
 
 ## Startup
 
