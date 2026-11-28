@@ -49,6 +49,14 @@ configuration defines any location can't have snippets with a location part: suc
 a change to a snippet that would add a location part to such a host. Move those locations to custom locations
 (they get the host's snippets), or take the snippet off the host.
 
+The same goes for a custom location with snippets of its own (say `/admin`): a location in the host's advanced
+configuration or in the server part of another snippet the host uses (`location ~ ^/admin/x`,
+`location ^~ /admin/api`, `= /admin`, also in included files) that nginx would pick for some of its requests
+serves them without its snippets. Such a save, or a snippet change that adds one, is refused (see
+[below](#what-npm-checks-every-time-it-renders-a-host)). A location of a snippet's server part doesn't count
+against that snippet's own location part: Authentik's `location ^~ /outpost.goauthentik.io` next to its
+`auth_request` on `/` is fine.
+
 ## Users who aren't administrators
 
 Users who may edit a host but aren't administrators can't put snippets on it or take them off. Their changes
@@ -92,6 +100,11 @@ location, `"=/x"` an exact one and `"^~/x"` a `^~` one.
 - **A regex custom location with snippets of its own on a host with Cache Assets**: the host's asset
   location comes first in nginx's order and would serve its `*.css`, `*.js`, ... without the snippets. The
   whole host answers **503**. Turn off Cache Assets, use a prefix location, or put the snippet on the host.
+- **A location in the host's advanced configuration or in a snippet's server part** (also in the files they
+  include) that would take requests away from a custom location with snippets of its own, by the same rules
+  (it comes before every custom location in nginx's order), or catch the requests to a snippet's server part
+  location (`location = /internal/authelia/authz` in the advanced configuration): that text is written by an
+  administrator and can't be replaced by a placeholder, so the whole host answers **503**.
 - **A custom location within `/.well-known/acme-challenge/`** (`/.well-known/acme-challenge/x`, `= ...`,
   `^~ ...`): nginx would pick it instead of NPM's own challenge location, which is served without any login
   (see [below](#a-snippet-that-is-gone-nothing-is-served-without-it)). On a host that uses snippets it answers
@@ -288,11 +301,12 @@ entry of their `locations`. A host's `meta.nginx_snippets` shows the snippets as
 `missing` (names with no snippet, on the host or a location), `unplaced` (location parts of the host's
 snippets that can't cover the host because its advanced configuration defines locations), `refused` (snippets
 whose server part has a plain prefix or regex location), `blocked` (the host's own missing and unplaced names,
-every refused one and those of an `asset_cache` conflict: while it isn't empty the host answers 503) and
-`shadowed` (`{path, by, reason}` for each location that would serve requests without the snippets that
-protect them, see [above](#what-npm-checks-every-time-it-renders-a-host); `reason` is `server_location`,
-`location`, `asset_cache`, `unprotected` or `acme_challenge` (a custom location within
-`/.well-known/acme-challenge/`, `by` is `^~ /.well-known/acme-challenge/`)). A custom location with a missing snippet has status
+every refused one and those of an `asset_cache`, `advanced_config` or `server_part` conflict: while it isn't
+empty the host answers 503) and `shadowed` (`{path, by, reason}` for each location that would serve requests
+without the snippets that protect them, see [above](#what-npm-checks-every-time-it-renders-a-host); `reason`
+is `server_location`, `location`, `asset_cache`, `unprotected`, `advanced_config` (a location of the host's
+advanced configuration), `server_part` (a location of a snippet's server part) or `acme_challenge` (a custom
+location within `/.well-known/acme-challenge/`, `by` is `^~ /.well-known/acme-challenge/`)). A custom location with a missing snippet has status
 `quarantined` and code `missing_snippet` in `meta.nginx_locations`, with the names in `params.names`; one that
 would take requests away from a protected location has code `snippet_conflict` with that location (or the
 snippet's location line) in `params.path`. A host save that would cause a conflict fails with 400

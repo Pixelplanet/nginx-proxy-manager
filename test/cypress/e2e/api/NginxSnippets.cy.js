@@ -403,7 +403,7 @@ describe('Nginx snippets', () => {
 		});
 	});
 
-	it('Should refuse a location within the ACME challenge path of a host with snippets', () => {
+	it('Should refuse locations that bypass a snippet', () => {
 		const refused = (data) => {
 			expect(data.error.code).to.equal(400);
 			expect(data.error.message_i18n).to.equal('snippets.conflict-refused');
@@ -413,22 +413,47 @@ describe('Nginx snippets', () => {
 			server_config:   'location ^~ /internal/cy-guard {\n  internal;\n  return 204;\n}',
 			location_config: 'auth_request /internal/cy-guard;\nadd_header X-Cy-Guard 1;',
 		}).then((guard) => {
-			// a custom location within the ACME challenge path of a host with snippets
-			cy.task('backendApiPost', {
-				token: token,
-				path:  '/api/nginx/proxy-hosts',
-				data:  proxyHost('cy-bypass-acme.example.com', { snippets: ['cy-guard'] }),
-			}).then((host) => {
-				expect(host.meta.nginx_online).to.equal(true);
-				for (const tok of [userToken, token]) {
-					cy.task('backendApiPut', {
-						token:         tok,
-						path:          `/api/nginx/proxy-hosts/${host.id}`,
-						data:          { locations: [location('/.well-known/acme-challenge/x', { forward_path: '/' })] },
-						returnOnError: true,
-					}).then(refused);
-				}
-				cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+			createSnippet({
+				name:            'cy-apipass',
+				server_config:   'location ^~ /admin/api {\n  proxy_pass http://examplesite:80;\n}',
+				location_config: '',
+			}).then((apipass) => {
+				const admin = location('/admin', { snippets: ['cy-guard'] });
+				// a regex location in the advanced config takes /admin/x from the protected /admin
+				cy.task('backendApiPost', {
+					token:         token,
+					path:          '/api/nginx/proxy-hosts',
+					data:          proxyHost('cy-bypass-adv.example.com', {
+						advanced_config: 'location ~ ^/admin/x {\n  proxy_pass http://examplesite:80;\n}',
+						locations:       [admin],
+					}),
+					returnOnError: true,
+				}).then(refused);
+				// so does a location of another snippet's server part
+				cy.task('backendApiPost', {
+					token:         token,
+					path:          '/api/nginx/proxy-hosts',
+					data:          proxyHost('cy-bypass-srv.example.com', { snippets: ['cy-apipass'], locations: [admin] }),
+					returnOnError: true,
+				}).then(refused);
+				// a custom location within the ACME challenge path of a host with snippets
+				cy.task('backendApiPost', {
+					token: token,
+					path:  '/api/nginx/proxy-hosts',
+					data:  proxyHost('cy-bypass-acme.example.com', { snippets: ['cy-guard'] }),
+				}).then((host) => {
+					expect(host.meta.nginx_online).to.equal(true);
+					for (const tok of [userToken, token]) {
+						cy.task('backendApiPut', {
+							token:         tok,
+							path:          `/api/nginx/proxy-hosts/${host.id}`,
+							data:          { locations: [location('/.well-known/acme-challenge/x', { forward_path: '/' })] },
+							returnOnError: true,
+						}).then(refused);
+					}
+					cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+				});
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${apipass.id}` });
 			});
 			cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${guard.id}` });
 		});

@@ -1322,6 +1322,9 @@
 	"snippets.shadowed.acme-challenge": {
 		"defaultMessage": "Asukoht {path} vastab 503: see asub teel {by}, mida NPM serveerib sertifikaatide uuendamiseks ilma sisselogimiseta. Muuda selle teed."
 	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: täpsema konfiguratsiooni asukoht {path} võtaks päringud ära asukohalt {by}, millel on koodilõigud, mida see saada ei saa. Tee sellest kohandatud asukoht või muuda selle teed."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: sisselülitatud valikuga „Puhverda failid“ teenindaks failide puhver regex-asukoha {by} varasid ilma selle koodilõikudeta. Lülita „Puhverda failid“ välja, kasuta eesliite-asukohta või pane koodilõik hostile."
 	},
@@ -1330,6 +1333,9 @@
 	},
 	"snippets.shadowed.server-location": {
 		"defaultMessage": "Asukoht {path} jäetakse välja: see püüaks kinni päringud koodilõigu osasse {by} (nt autentimise alampäring) ja iga päring võiks läbi pääseda."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: koodilõigu serveri osa asukoht {path} võtaks päringud ära asukohalt {by}, millel on koodilõigud, mida temal pole. Muuda koodilõiku või teed."
 	},
 	"snippets.shadowed.unprotected": {
 		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: asukoht {path} ei saa hosti koodilõike."

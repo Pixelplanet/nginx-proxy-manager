@@ -652,6 +652,126 @@ describe("render-time snippet enforcement (findSnippetConflicts)", () => {
 		assert.equal(stateOf(cached, 0), null);
 	});
 
+	it("blocks the host for a location of its advanced config that takes requests from a location snippet (rv6 T2)", () => {
+		const protectedAdmin = loc("/admin", { snippets: ["authelia"] });
+		for (const [advanced, path] of [
+			["location ~ ^/admin/x {\n  proxy_pass http://app:80;\n}", "~ ^/admin/x"],
+			['location "~*^/ADMIN" { return 204; }', "~* ^/ADMIN"],
+			["location ^~ /admin/api { proxy_pass http://app:80; }", "^~ /admin/api"],
+			["location = /admin { return 204; }", "= /admin"],
+			["location /adminx { return 204; }", "/adminx"],
+		]) {
+			const host = expand({ advanced_config: advanced, locations: [protectedAdmin] });
+			assert.deepEqual(reasons(host), [`advanced_config ${path} <- /admin`], advanced);
+			assert.equal(host.npm_snippets_blocked, true, advanced);
+			assert.deepEqual(host.npm_snippets.blocked, ["authelia"]);
+		}
+		// one that catches the auth subrequest
+		const subrequest = expand({
+			advanced_config: "location = /internal/authelia/authz { return 200; }",
+			locations: [protectedAdmin],
+		});
+		assert.deepEqual(reasons(subrequest), [
+			"advanced_config = /internal/authelia/authz <- location ^~ /internal/authelia/authz",
+		]);
+		assert.equal(subrequest.npm_snippets_blocked, true);
+		// nested locations count only through their parent; other paths and named locations are fine
+		for (const advanced of [
+			"location /public { location ~ ^/admin { return 204; } }",
+			"location ~ ^/api { return 204; }",
+			"location @x { return 204; }",
+			"location /adm { return 204; }",
+		]) {
+			const host = expand({ advanced_config: advanced, locations: [protectedAdmin] });
+			assert.deepEqual(reasons(host), [], advanced);
+			assert.equal(host.npm_snippets_blocked, false, advanced);
+		}
+		// a protected regex location: the advanced config's regex locations come first
+		const regex = expand({
+			advanced_config: "location ~ ^/ { return 204; }",
+			locations: [loc("~ ^/admin", { snippets: ["authelia"] })],
+		});
+		assert.deepEqual(reasons(regex), ["advanced_config ~ ^/ <- ~ ^/admin"]);
+	});
+
+	it("reads the locations of the files the advanced config includes", () => {
+		const io = {
+			readFile: (p) => {
+				if (p === "/data/nginx/custom/locs.conf") {
+					return "location ~ ^/admin/hidden { proxy_pass http://app:80; }\n";
+				}
+				throw new Error("ENOENT");
+			},
+			readdir: () => [],
+		};
+		const host = expandHostSnippets(
+			{
+				advanced_config: "include /data/nginx/custom/locs.conf;",
+				snippets: [],
+				caching_enabled: false,
+				locations: [loc("/admin", { snippets: ["authelia"] })],
+			},
+			snippets,
+			{ includes: createIncludeReader(io) },
+		);
+		assert.deepEqual(reasons(host), ["advanced_config ~ ^/admin/hidden <- /admin"]);
+		assert.equal(host.npm_snippets_blocked, true);
+	});
+
+	it("blocks the host for a snippet's server part location that takes requests from a location snippet (rv6 T3)", () => {
+		const more = new Map([
+			...snippets,
+			[
+				"apipass",
+				{
+					name: "apipass",
+					server_config: "location ^~ /admin/api { proxy_pass http://app:80; }",
+					location_config: "",
+				},
+			],
+			[
+				"catch",
+				{
+					name: "catch",
+					server_config: "location = /internal/authelia/authz { return 200; }",
+					location_config: "",
+				},
+			],
+			[
+				"outpost",
+				{
+					name: "outpost",
+					server_config: "location ^~ /outpost.goauthentik.io { proxy_pass http://ak:9000; }",
+					location_config: "auth_request /outpost.goauthentik.io/auth/nginx;",
+				},
+			],
+		]);
+		const run = (host) =>
+			expandHostSnippets({ advanced_config: "", snippets: [], caching_enabled: false, ...host }, more);
+		const protectedAdmin = loc("/admin", { snippets: ["authelia"] });
+		for (const host of [
+			run({ snippets: ["apipass"], locations: [protectedAdmin] }),
+			run({ locations: [protectedAdmin, loc("/b", { snippets: ["apipass"] })] }),
+		]) {
+			assert.deepEqual(reasons(host), ["server_part ^~ /admin/api <- /admin"]);
+			assert.equal(host.npm_snippets_blocked, true);
+			assert.deepEqual(host.npm_snippets.blocked, ["authelia"]);
+		}
+		// a server part location that catches another snippet's internal location
+		const caught = run({ snippets: ["catch"], locations: [protectedAdmin] });
+		assert.deepEqual(reasons(caught), [
+			"server_part = /internal/authelia/authz <- location ^~ /internal/authelia/authz",
+		]);
+		assert.deepEqual(caught.npm_snippets.blocked, ["authelia"]);
+		// the snippet's own server part location next to its location part (Authentik on /): part of the snippet
+		const own = run({ locations: [loc("/", { snippets: ["outpost"] })] });
+		assert.deepEqual(reasons(own), []);
+		assert.equal(own.npm_snippets_blocked, false);
+		// but another location snippet on / is bypassed by it
+		const other = run({ snippets: ["apipass"], locations: [loc("/", { snippets: ["outpost"] })] });
+		assert.deepEqual(reasons(other), ["server_part ^~ /admin/api <- /"]);
+	});
+
 	it("stubs a custom location within the ACME challenge path on hosts with snippets (rv6 T1)", () => {
 		for (const path of [
 			"/.well-known/acme-challenge/x",

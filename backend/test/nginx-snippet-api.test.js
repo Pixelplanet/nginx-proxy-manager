@@ -1336,6 +1336,95 @@ describe("render-time snippet enforcement", () => {
 		assert.equal((await hostRow(plain.id)).locations.length, 1);
 	});
 
+	it("blocks a host whose advanced config has a location that takes requests from a location snippet (rv6 T2)", async () => {
+		const refused = (err) =>
+			err instanceof errs.ValidationError && err.message_i18n === "snippets.conflict-refused";
+		const advanced = "location ~ ^/admin/x {\n  proxy_pass http://127.0.0.1:8081;\n}";
+		const locations = [loc("/admin", { snippets: ["authelia"] })];
+		await assert.rejects(
+			internalProxyHost.create(access, payload({ advanced_config: advanced, locations })),
+			refused,
+		);
+		// an exact location catching the auth subrequest, and a location in an included file
+		fs.mkdirSync("/data/nginx/custom", { recursive: true });
+		fs.writeFileSync(
+			"/data/nginx/custom/rv6t2.conf",
+			"location ^~ /admin/y { proxy_pass http://127.0.0.1:8081; }\n",
+		);
+		for (const other of [
+			"location = /internal/authelia/authz { return 200; }",
+			"include /data/nginx/custom/rv6t2.conf;",
+		]) {
+			await assert.rejects(
+				internalProxyHost.create(access, payload({ advanced_config: other, locations })),
+				refused,
+			);
+		}
+		// an existing host: the admin adds the location to its advanced config
+		const created = await internalProxyHost.create(access, payload({ locations }));
+		await assert.rejects(internalProxyHost.update(access, { id: created.id, advanced_config: advanced }), refused);
+		// stored anyway: the whole host answers 503 (the admin's text can't be replaced by a stub)
+		const id = await insertHost({ advanced_config: advanced, locations });
+		const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), { reload: false });
+		assert.deepEqual(meta.nginx_snippets.shadowed, [
+			{ path: "~ ^/admin/x", by: "/admin", reason: "advanced_config" },
+		]);
+		assert.deepEqual(meta.nginx_snippets.blocked, ["authelia"]);
+		const text = file(`/data/nginx/proxy_host/${id}.conf`);
+		assert.ok(!text.includes("^/admin/x"), text);
+		assert.match(text, /location \/ \{\s*return 503;\s*\}/);
+		// a location elsewhere is fine
+		await internalProxyHost.create(
+			access,
+			payload({ advanced_config: "location ~ ^/public { return 204; }", locations }),
+		);
+	});
+
+	it("blocks a host where a snippet's server part takes requests from a location snippet (rv6 T3)", async () => {
+		const refused = (err) =>
+			err instanceof errs.ValidationError && err.message_i18n === "snippets.conflict-refused";
+		await internalSnippet.create(access, {
+			name: "apipass",
+			server_config: "location ^~ /admin/api {\n  proxy_pass http://127.0.0.1:8081;\n}",
+			location_config: "",
+		});
+		await internalSnippet.create(access, { name: "later", server_config: "", location_config: "" });
+		const locations = [loc("/admin", { snippets: ["authelia"] })];
+		await assert.rejects(internalProxyHost.create(access, payload({ snippets: ["apipass"], locations })), refused);
+		await assert.rejects(
+			internalProxyHost.create(
+				access,
+				payload({ locations: [...locations, loc("/b", { snippets: ["apipass"] })] }),
+			),
+			refused,
+		);
+		// the snippet edit that adds such a location to a host that uses it
+		const created = await internalProxyHost.create(access, payload({ snippets: ["later"], locations }));
+		const later = (await internalSnippet.getAll(access)).find((row) => row.name === "later");
+		await assert.rejects(
+			internalSnippet.update(access, { id: later.id, server_config: "location = /admin/z { return 200; }" }),
+			(err) => err instanceof errs.ValidationError && err.message_i18n === "snippets.conflict-hosts",
+		);
+		assert.equal((await internalSnippet.getAll(access)).find((row) => row.name === "later").server_config, "");
+		// a server part location of the snippet that protects the location itself is part of it (Authentik's outpost)
+		await internalProxyHost.update(access, {
+			id: created.id,
+			snippets: [],
+			locations: [loc("/", { snippets: ["authelia"] })],
+		});
+		// stored anyway: blocked
+		const id = await insertHost({ snippets: ["apipass"], locations });
+		const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), { reload: false });
+		assert.deepEqual(meta.nginx_snippets.shadowed, [
+			{ path: "^~ /admin/api", by: "/admin", reason: "server_part" },
+		]);
+		assert.deepEqual(meta.nginx_snippets.blocked, ["authelia"]);
+		assert.ok(!file(`/data/nginx/proxy_host/${id}.conf`).includes("apipass"));
+		for (const hostId of [id, created.id]) {
+			await db("proxy_host").where("id", hostId).update({ snippets: "[]", locations: "[]" });
+		}
+	});
+
 	it("regenerates hosts with snippets at startup when their config predates the checks, also without reconcile", async () => {
 		const id = await insertHost({ snippets: ["authelia"], locations: [loc('"=/internal/authelia/authz"')] });
 		// as an older version wrote it: no guard marker, the planted location served

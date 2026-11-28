@@ -582,6 +582,11 @@ const catchesServerLocation = (M, target) => {
  *   its own): the whole host is blocked (503).
  * - unprotected: a location that doesn't get the location parts of the host's snippets (only a defect of NPM
  *   itself could cause it): the whole host is blocked.
+ * - advanced_config / server_part: the same as location (or server_location), by a location that an
+ *   administrator wrote at server level, in the host's advanced config or in the server part of one of the
+ *   snippets it uses (also in the files they include). That text can't be replaced by a stub: the whole host is
+ *   blocked. A server part's location counts as having its own snippet (eg. Authentik's outpost location next
+ *   to the snippet's auth_request on `/`).
  * - acme_challenge: a custom location within `/.well-known/acme-challenge/`, the path NPM's own challenge location
  *   serves without any auth (conf.d/include/letsencrypt-acme-challenge.conf): replaced by a 503 stub.
  *
@@ -591,6 +596,9 @@ const catchesServerLocation = (M, target) => {
  * @param   {String[]} opts.hostNames  location parts of the host's snippets (in every location)
  * @param   {String[][]} opts.locationNames  per location: the names whose location part it includes
  * @param   {Array<Object>} opts.targets  serverPartLocations() of the applied snippets
+ * @param   {Array<Object>} [opts.fixed]  the server-level locations an administrator wrote:
+ *                          {p: nginxLocation(), path, names, source: "advanced_config"|"server_part", target}
+ *                          (target: the serverPartLocations() entry itself, for a server part's location)
  * @returns {{conflicts: Array<{path: String, by: String, reason: String}>, quarantine: Map<Number, Object>,
  *          blocked: String[]}} quarantine: location index -> {by, stub}; blocked: names that block the host
  */
@@ -629,6 +637,17 @@ const findSnippetConflicts = (host, locations, opts) => {
 			conflicts.push(conflict);
 		}
 	};
+	// rendered before the custom locations (templates/proxy_host.conf), so before every regex one of them
+	const fixed = (opts.fixed || []).map((f, i) => ({
+		index: -2 - i,
+		path: f.path,
+		p: f.p,
+		names: f.names || [],
+		nested: false,
+		generated: false,
+		fixed: f.source,
+		target: f.target || null,
+	}));
 
 	for (const m of entries) {
 		const target = targets.find((t) => catchesServerLocation(m.p, t));
@@ -647,6 +666,13 @@ const findSnippetConflicts = (host, locations, opts) => {
 			}
 		}
 	}
+	for (const m of fixed) {
+		const target = targets.find((t) => t !== m.target && catchesServerLocation(m.p, t));
+		if (target) {
+			add({ path: m.path, by: target.text, reason: m.fixed });
+			blocked.push(...(target.owner ? [target.owner] : m.names));
+		}
+	}
 
 	const assets = isOn(host.caching_enabled)
 		? {
@@ -658,7 +684,7 @@ const findSnippetConflicts = (host, locations, opts) => {
 				generated: true,
 			}
 		: null;
-	const candidates = assets ? [assets, ...entries] : entries;
+	const candidates = [...(assets ? [assets] : []), ...fixed, ...entries];
 	for (const l of entries) {
 		const own = l.names.filter((name) => !hostNames.includes(name));
 		if (!own.length) {
@@ -674,8 +700,8 @@ const findSnippetConflicts = (host, locations, opts) => {
 			if (!takesRequestsFrom(m, l)) {
 				continue;
 			}
-			if (m.generated) {
-				add({ path: m.path, by: l.path, reason: "asset_cache" });
+			if (m.generated || m.fixed) {
+				add({ path: m.path, by: l.path, reason: m.fixed || "asset_cache" });
 				blocked.push(...own);
 			} else {
 				add({ path: m.path, by: l.path, reason: "location" });
@@ -834,16 +860,36 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 	});
 
 	const usesSnippets = hostNames.length > 0 || serverNames.length > 0 || missing.length > 0;
-	const found = usesSnippets
-		? findSnippetConflicts(host, out.locations, {
-				hostNames: hostLocationNames,
-				locationNames,
-				targets: serverNames
-					.filter((name) => hasPart(snippets.get(name), "server"))
-					.flatMap((name) => serverPartLocations(snippets.get(name).server_config, opts.includes))
-					.filter((t) => t.isExact || t.isNoregex),
-			})
-		: { conflicts: [], quarantine: new Map(), blocked: [] };
+	let found = { conflicts: [], quarantine: new Map(), blocked: [] };
+	if (usesSnippets) {
+		const serverLocations = serverNames
+			.filter((name) => hasPart(snippets.get(name), "server"))
+			.flatMap((name) =>
+				serverPartLocations(snippets.get(name).server_config, opts.includes).map((t) =>
+					Object.assign(t, { owner: name }),
+				),
+			);
+		found = findSnippetConflicts(host, out.locations, {
+			hostNames: hostLocationNames,
+			locationNames,
+			targets: serverLocations.filter((t) => t.isExact || t.isNoregex),
+			fixed: [
+				...serverPartLocations(host.advanced_config, opts.includes).map((t) => ({
+					p: t,
+					path: t.normalised,
+					names: [],
+					source: "advanced_config",
+				})),
+				...serverLocations.map((t) => ({
+					p: t,
+					path: t.normalised,
+					names: [t.owner],
+					source: "server_part",
+					target: t,
+				})),
+			],
+		});
+	}
 	for (const [index, conflict] of found.quarantine) {
 		out.locations[index] = Object.assign({}, out.locations[index], { npm_snippet_conflict: conflict });
 	}
@@ -1126,6 +1172,10 @@ const describeSnippetConflict = (conflict) => {
 			return `location ${conflict.path} takes requests away from location ${conflict.by}, which has snippets it doesn't have`;
 		case "asset_cache":
 			return `the asset cache location (Cache Assets) takes requests away from location ${conflict.by}, which has snippets of its own`;
+		case "advanced_config":
+			return `location ${conflict.path} in the host's advanced configuration takes requests away from ${conflict.by}, which has snippets it can't get`;
+		case "server_part":
+			return `location ${conflict.path} of a snippet's server part takes requests away from ${conflict.by}, which has snippets it doesn't have`;
 		case "acme_challenge":
 			return `location ${conflict.path} is within ${conflict.by.replace(/^\^~ /, "")}, which NPM serves for certificate renewals without any auth`;
 		default:

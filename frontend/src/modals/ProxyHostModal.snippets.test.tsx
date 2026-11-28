@@ -287,6 +287,8 @@ describe("snippets on the proxy host form", () => {
 							reason: "server_location",
 						},
 						{ path: '"~^/admin"', by: "/admin", reason: "location" },
+						{ path: "~ ^/admin/x", by: "/admin", reason: "advanced_config" },
+						{ path: "^~ /admin/api", by: "/admin", reason: "server_part" },
 						{
 							path: "/.well-known/acme-challenge/x",
 							by: "^~ /.well-known/acme-challenge/",
@@ -298,12 +300,18 @@ describe("snippets on the proxy host form", () => {
 		} as any;
 		await open();
 		const shadowed = screen.getAllByTestId("snippets-shadowed");
-		expect(shadowed).toHaveLength(3);
+		expect(shadowed).toHaveLength(5);
 		expect(shadowed[0]).toHaveTextContent(
 			'Location "=/internal/authelia/authz" is left out: it would catch the requests to the snippet\'s location ^~ /internal/authelia/authz',
 		);
 		expect(shadowed[1]).toHaveTextContent('Location "~^/admin" answers 503: it would take requests away from /admin');
 		expect(shadowed[2]).toHaveTextContent(
+			"Every request to this host gets a 503: location ~ ^/admin/x in the advanced configuration would take requests away from /admin",
+		);
+		expect(shadowed[3]).toHaveTextContent(
+			"Every request to this host gets a 503: location ^~ /admin/api of a snippet's server part would take requests away from /admin",
+		);
+		expect(shadowed[4]).toHaveTextContent(
 			"Location /.well-known/acme-challenge/x answers 503: it is within ^~ /.well-known/acme-challenge/",
 		);
 	});

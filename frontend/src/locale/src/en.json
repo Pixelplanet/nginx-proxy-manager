@@ -1322,6 +1322,9 @@
 	"snippets.shadowed.acme-challenge": {
 		"defaultMessage": "Location {path} answers 503: it is within {by}, which NPM serves without any login for certificate renewals. Change its path."
 	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Every request to this host gets a 503: location {path} in the advanced configuration would take requests away from {by}, which has snippets it can't get. Move it to a custom location or change its path."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Every request to this host gets a 503: with Cache Assets the asset cache would serve the assets of the regex location {by} without its snippets. Turn off Cache Assets, use a prefix location, or put the snippet on the host."
 	},
@@ -1330,6 +1333,9 @@
 	},
 	"snippets.shadowed.server-location": {
 		"defaultMessage": "Location {path} is left out: it would catch the requests to the snippet's {by} (eg. the auth subrequest), and every request could pass."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Every request to this host gets a 503: location {path} of a snippet's server part would take requests away from {by}, which has snippets it doesn't have. Change the snippet or the path."
 	},
 	"snippets.shadowed.unprotected": {
 		"defaultMessage": "Every request to this host gets a 503: location {path} doesn't get the host's snippets."

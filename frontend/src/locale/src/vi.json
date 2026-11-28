@@ -1322,6 +1322,9 @@
 	"snippets.shadowed.acme-challenge": {
 		"defaultMessage": "Vị trí {path} trả về 503: nó nằm trong {by}, nơi NPM phục vụ việc gia hạn chứng chỉ mà không cần đăng nhập. Hãy đổi đường dẫn."
 	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: vị trí {path} trong cấu hình nâng cao sẽ lấy mất các yêu cầu của {by}, vốn có các đoạn cấu hình mà nó không thể nhận. Hãy chuyển nó thành vị trí tùy chỉnh hoặc đổi đường dẫn."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: khi bật Bộ nhớ đệm tài nguyên, bộ nhớ đệm tài nguyên sẽ phục vụ tài nguyên của location regex {by} mà không có các đoạn cấu hình của nó. Hãy tắt Bộ nhớ đệm tài nguyên, dùng location tiền tố, hoặc đặt đoạn cấu hình lên host."
 	},
@@ -1330,6 +1333,9 @@
 	},
 	"snippets.shadowed.server-location": {
 		"defaultMessage": "Vị trí {path} bị bỏ qua: nó sẽ bắt các yêu cầu tới {by} của đoạn cấu hình (ví dụ yêu cầu con xác thực), và mọi yêu cầu đều có thể lọt qua."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: vị trí {path} trong phần server của một đoạn cấu hình sẽ lấy mất các yêu cầu của {by}, vốn có các đoạn cấu hình mà nó không có. Hãy sửa đoạn cấu hình hoặc đường dẫn."
 	},
 	"snippets.shadowed.unprotected": {
 		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: vị trí {path} không nhận các đoạn cấu hình của host."

@@ -1322,6 +1322,9 @@
 	"snippets.shadowed.acme-challenge": {
 		"defaultMessage": "O location {path} responde 503: ele fica dentro de {by}, que o NPM serve sem login para renovações de certificado. Mude o caminho."
 	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o location {path} da configuração avançada tiraria requisições de {by}, que tem trechos que ele não pode receber. Transforme-o em um location personalizado ou mude o caminho."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Toda requisição a este host recebe 503: com Cache de Assets o cache de assets serviria os assets do location regex {by} sem os trechos dele. Desative Cache de Assets, use um location de prefixo ou coloque o trecho no host."
 	},
@@ -1330,6 +1333,9 @@
 	},
 	"snippets.shadowed.server-location": {
 		"defaultMessage": "O location {path} foi deixado de fora: capturaria as requisições ao {by} do trecho (p. ex. a subrequisição de autenticação), e toda requisição poderia passar."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o location {path} da parte de servidor de um trecho tiraria requisições de {by}, que tem trechos que ele não tem. Mude o trecho ou o caminho."
 	},
 	"snippets.shadowed.unprotected": {
 		"defaultMessage": "Toda requisição a este host recebe 503: o location {path} não recebe os trechos do host."

@@ -79,6 +79,8 @@ const SHADOWED_KEYS: Record<string, string> = {
 	location: "snippets.shadowed.location",
 	asset_cache: "snippets.shadowed.asset-cache",
 	unprotected: "snippets.shadowed.unprotected",
+	advanced_config: "snippets.shadowed.advanced-config",
+	server_part: "snippets.shadowed.server-part",
 	acme_challenge: "snippets.shadowed.acme-challenge",
 };
 

@@ -1310,6 +1310,9 @@
 	"snippets.shadowed.acme-challenge": {
 		"defaultMessage": "Location {path} antwortet mit 503: sie liegt in {by}, das NPM für Zertifikatserneuerungen ohne Anmeldung ausliefert. Ändere ihren Pfad."
 	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: Location {path} in der erweiterten Konfiguration würde {by} Anfragen wegnehmen, das Snippets hat, die sie nicht bekommen kann. Mach daraus eine Custom Location oder ändere ihren Pfad."
+	},
 	"snippets.shadowed.asset-cache": {
 		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: mit „Cache Assets“ würde der Asset-Cache die Assets der Regex-Location {by} ohne ihre Snippets ausliefern. Schalte „Cache Assets“ aus, nutze eine Präfix-Location oder lege das Snippet auf den Host."
 	},
@@ -1318,6 +1321,9 @@
 	},
 	"snippets.shadowed.server-location": {
 		"defaultMessage": "Location {path} wird weggelassen: sie würde die Anfragen an {by} des Snippets abfangen (z. B. die Auth-Unteranfrage), und jede Anfrage käme durch."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: Location {path} im Server-Teil eines Snippets würde {by} Anfragen wegnehmen, das Snippets hat, die ihr fehlen. Ändere das Snippet oder den Pfad."
 	},
 	"snippets.shadowed.unprotected": {
 		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: Location {path} bekommt die Snippets des Hosts nicht."
