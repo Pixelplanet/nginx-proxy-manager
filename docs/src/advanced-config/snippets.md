@@ -185,6 +185,26 @@ them first. Changes are recorded in the audit log.
 Snippets are trusted configuration, like advanced configuration: whatever an administrator writes into one
 runs in nginx for every host that uses it.
 
+## What snippets protect, and what not
+
+A snippet protects the paths of the hosts (and locations) it is on, not the app behind them. Every other way to
+the same upstream is open as it is:
+
+- another proxy host (or a custom location of another host) that forwards to the same app, also one a user who
+  isn't an administrator creates: it has no snippet unless one is put on it
+- the app's own port, for anyone who can reach it on the network (other containers, the host, the LAN)
+
+A client also sends any header it likes. The location part of a snippet sets `Remote-User` (and the other
+headers of the auth proxy) on every request it forwards, so on a protected host a client can't fake them, but a
+host without the snippet forwards a client's `Remote-User: admin` to the app unchanged. So an app that logs
+users in by such a header must only trust it on the way through the protected host:
+
+- let only NPM reach the app (a Docker network only NPM and the app are on, no published port), and
+- don't let other hosts forward to it, or clear the header there: a snippet with the location part
+  `proxy_set_header Remote-User "";` (one line per header) on those hosts, or the same line in their advanced
+  configuration
+- if the app can, have it check where the header comes from (a trusted proxy setting, a shared secret header)
+
 ## Example: Authelia
 
 Authelia (4.38 and later) answers nginx's `auth_request` at `/api/authz/auth-request`. With Authelia
