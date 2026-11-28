@@ -403,7 +403,7 @@ describe('Nginx snippets', () => {
 		});
 	});
 
-	it('Should refuse locations that bypass a snippet', () => {
+	it('Should refuse locations that bypass a snippet, and check assets against the host\'s access list', () => {
 		const refused = (data) => {
 			expect(data.error.code).to.equal(400);
 			expect(data.error.message_i18n).to.equal('snippets.conflict-refused');
@@ -456,6 +456,36 @@ describe('Nginx snippets', () => {
 				cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${apipass.id}` });
 			});
 			cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${guard.id}` });
+		});
+
+		// Cache Assets: the asset location serves *.js etc. at server level, it must check the host's access list
+		cy.task('backendApiPost', {
+			token: token,
+			path:  '/api/nginx/access-lists',
+			data:  {
+				name:        'cy-assets-list',
+				satisfy_any: false,
+				pass_auth:   false,
+				items:       [],
+				clients:     [{ address: '10.9.9.9', directive: 'allow' }],
+			},
+		}).then((list) => {
+			cy.task('backendApiPost', {
+				token: token,
+				path:  '/api/nginx/proxy-hosts',
+				data:  proxyHost('cy-assets-list.example.com', { access_list_id: list.id, caching_enabled: true }),
+			}).then((host) => {
+				expect(host.meta.nginx_online).to.equal(true);
+				cy.waitUntil(() => fetch('cy-assets-list.example.com', '/').then((r) => r.status === 403), { timeout: 15000, interval: 500 });
+				fetch('cy-assets-list.example.com', '/secret/report.js').then((r) => {
+					expect(r.status).to.equal(403);
+				});
+				fetch('cy-assets-list.example.com', '/x.css').then((r) => {
+					expect(r.status).to.equal(403);
+				});
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/access-lists/${list.id}` });
+			});
 		});
 	});
 

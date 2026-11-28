@@ -1425,6 +1425,46 @@ describe("render-time snippet enforcement", () => {
 		}
 	});
 
+	it("puts the host's access list into the server-level asset location (rv7 T6)", async () => {
+		// conf.d/include/assets.conf has no access rules: with Cache Assets /secret/report.js skipped the list
+		const listed = (text) => statementsOf(text, "location ~* ^.*\\.(css|js");
+		for (const satisfyAny of [false, true]) {
+			const list = await accessList(satisfyAny);
+			const plain = await writeHostConfig(await insertHost({ access_list_id: list, caching_enabled: 1 }));
+			assert.ok(!plain.includes("include conf.d/include/assets.conf;"), plain);
+			assert.match(listed(plain), /allow all;\s*deny all;/);
+			assert.match(listed(plain), new RegExp(`satisfy ${satisfyAny ? "any" : "all"};`));
+			assert.match(listed(plain), /include conf.d\/include\/proxy.conf;/);
+			// with the host's snippets: satisfy all, and the snippet's location part
+			const snipped = await writeHostConfig(
+				await insertHost({ access_list_id: list, caching_enabled: 1, snippets: ["authelia"] }),
+			);
+			assert.match(listed(snipped), /satisfy all;/);
+			assert.doesNotMatch(listed(snipped), /satisfy any;/);
+			assert.ok(listed(snipped).includes("authelia.location.conf"));
+		}
+		// a location's own list in its nested asset copy (PR2), the host's list at server level
+		const hostList = await accessList(false);
+		const ownList = await accessList(true);
+		const text = await writeHostConfig(
+			await insertHost({
+				access_list_id: hostList,
+				caching_enabled: 1,
+				locations: [loc("/secret", { access_list_id: ownList })],
+			}),
+		);
+		const secret = statementsOf(text, "location /secret {");
+		const nested = secret.slice(secret.indexOf("location ~*"));
+		assert.match(nested, /satisfy any;/);
+		assert.match(listed(text), /satisfy all;/);
+		// without a list and snippets: the include as before
+		assert.ok(
+			(await writeHostConfig(await insertHost({ caching_enabled: 1 }))).includes(
+				"include conf.d/include/assets.conf;",
+			),
+		);
+	});
+
 	it("regenerates hosts with snippets at startup when their config predates the checks, also without reconcile", async () => {
 		const id = await insertHost({ snippets: ["authelia"], locations: [loc('"=/internal/authelia/authz"')] });
 		// as an older version wrote it: no guard marker, the planted location served
