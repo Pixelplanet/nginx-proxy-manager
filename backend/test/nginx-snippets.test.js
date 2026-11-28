@@ -107,7 +107,13 @@ describe("expandHostSnippets", () => {
 		);
 		assert.equal(host.advanced_config, `client_max_body_size 1m;\n${inc("authelia", "server")}`);
 		assert.equal(host.npm_snippets_location, `${inc("authelia", "location")}\n    ${inc("headers", "location")}`);
-		assert.deepEqual(host.npm_snippets, { applied: ["authelia", "headers"], missing: [], unplaced: [] });
+		assert.deepEqual(host.npm_snippets, {
+			applied: ["authelia", "headers"],
+			missing: [],
+			unplaced: [],
+			blocked: [],
+		});
+		assert.equal(host.npm_snippets_blocked, false);
 	});
 
 	it("puts a location's snippets into that location, their server parts at server level", () => {
@@ -159,19 +165,59 @@ describe("expandHostSnippets", () => {
 		);
 		assert.equal(host.npm_snippets_location, "");
 		assert.deepEqual(host.npm_snippets.unplaced, ["authelia"]);
+		// not served without it
+		assert.deepEqual(host.npm_snippets.blocked, ["authelia"]);
+		assert.equal(host.npm_snippets_blocked, true);
 		// the server part still applies
 		assert.ok(host.advanced_config.includes(inc("authelia", "server")));
+		// a snippet without a location part has nothing to place
+		const serverOnly = expandHostSnippets(
+			{ advanced_config: "location / { return 200; }", snippets: ["server-only"] },
+			snippets,
+			{ advancedHasDefaultLocation: true },
+		);
+		assert.equal(serverOnly.npm_snippets_blocked, false);
 	});
 
-	it("leaves out unknown snippets and lists them as missing", () => {
+	it("blocks the host for an unknown snippet of its own, and marks locations with an unknown one", () => {
 		const host = expandHostSnippets(
 			{ advanced_config: "", snippets: ["ghost", "headers"], locations: [{ path: "/a", snippets: ["gone"] }] },
 			snippets,
 		);
-		assert.deepEqual(host.npm_snippets, { applied: ["headers"], missing: ["ghost", "gone"], unplaced: [] });
+		assert.deepEqual(host.npm_snippets, {
+			applied: ["headers"],
+			missing: ["ghost", "gone"],
+			unplaced: [],
+			blocked: ["ghost"],
+		});
+		assert.equal(host.npm_snippets_blocked, true);
 		assert.equal(host.advanced_config, "");
 		assert.equal(host.npm_snippets_location, inc("headers", "location"));
 		assert.equal(host.locations[0].advanced_config, undefined);
+		assert.deepEqual(host.locations[0].npm_missing_snippets, ["gone"]);
+	});
+
+	it("marks only the enabled locations with an unknown snippet, without blocking the host", () => {
+		const host = expandHostSnippets(
+			{
+				advanced_config: "",
+				snippets: ["headers"],
+				locations: [
+					{ path: "/a", snippets: ["authelia", "gone"] },
+					{ path: "/off", enabled: false, snippets: ["gone"] },
+					{ path: "/b", snippets: ["authelia"] },
+				],
+			},
+			snippets,
+		);
+		assert.equal(host.npm_snippets_blocked, false);
+		assert.deepEqual(host.npm_snippets.blocked, []);
+		assert.deepEqual(host.npm_snippets.missing, ["gone"]);
+		assert.deepEqual(host.locations[0].npm_missing_snippets, ["gone"]);
+		// the known one is still included (the location is a 503 stub anyway)
+		assert.equal(host.locations[0].advanced_config, inc("authelia", "location"));
+		assert.equal(host.locations[1].npm_missing_snippets, undefined);
+		assert.equal(host.locations[2].npm_missing_snippets, undefined);
 	});
 
 	it("doesn't change the row it was given", () => {

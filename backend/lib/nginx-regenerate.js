@@ -66,6 +66,13 @@ const locationProblems = (locations) =>
 // Structured details of an error, for the UI to word it (NginxConfigError.details, meta.nginx_details)
 const errorDetails = (details) => (details && typeof details === "object" ? details : null);
 
+/**
+ * @param   {String[]} names  meta.nginx_snippets.blocked
+ * @returns {String}
+ */
+const snippetsBlockedMessage = (names) =>
+	`Not served (503): the snippet ${names.join(", ")} is missing or its location part applies nowhere`;
+
 const SUSPENDED_MESSAGE = "A certificate request for this host is running, it is configured again once that is done";
 
 /**
@@ -98,9 +105,19 @@ const summarise = (results) => {
 			continue;
 		}
 		summary.regenerated++;
-		const message = locationWarning(meta?.nginx_locations);
+		// the host's own snippets that are missing or apply nowhere: it answers every request with 503
+		const blocked = Array.isArray(meta?.nginx_snippets?.blocked) ? meta.nginx_snippets.blocked : [];
+		const message = [blocked.length ? snippetsBlockedMessage(blocked) : null, locationWarning(meta?.nginx_locations)]
+			.filter(Boolean)
+			.join("\n");
 		if (message) {
-			summary.warnings.push(Object.assign(item, { message, locations: locationProblems(meta?.nginx_locations) }));
+			summary.warnings.push(
+				Object.assign(item, {
+					message,
+					locations: locationProblems(meta?.nginx_locations),
+					...(blocked.length ? { snippets_blocked: blocked } : {}),
+				}),
+			);
 		}
 	}
 	return summary;

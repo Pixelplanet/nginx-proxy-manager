@@ -95,7 +95,7 @@
 				},
 				"nginx_snippets": {
 					"type": ["object", "null"],
-					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet, left out) and unplaced (location parts of the host's snippets that apply nowhere because the advanced config defines location /)",
+					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that apply nowhere because the advanced config defines location /) and blocked (the host's own missing and unplaced names: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead)",
 					"properties": {
 						"applied": {
 							"type": "array",
@@ -110,6 +110,12 @@
 							}
 						},
 						"unplaced": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"blocked": {
 							"type": "array",
 							"items": {
 								"type": "string"
@@ -151,15 +157,19 @@
 									"unresolved",
 									"rejected",
 									"omitted",
+									"missing_snippet",
 									null
 								]
 							},
 							"params": {
 								"type": ["object", "null"],
-								"description": "Values for the code: host (unresolved), detail (rejected, omitted: nginx's error)",
+								"description": "Values for the code: host (unresolved), detail (rejected, omitted: nginx's error), names (missing_snippet: the missing snippets, comma separated)",
 								"additionalProperties": false,
 								"properties": {
 									"host": {
+										"type": "string"
+									},
+									"names": {
 										"type": "string"
 									},
 									"detail": {

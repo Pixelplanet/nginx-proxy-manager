@@ -217,6 +217,7 @@ describe('Nginx snippets', () => {
 			expect(host.snippets).to.deep.equal(['cy-headers']);
 			expect(host.meta.nginx_online).to.equal(true);
 			expect(host.meta.nginx_snippets.applied).to.deep.equal(['cy-headers']);
+			expect(host.meta.nginx_snippets.blocked).to.deep.equal([]);
 
 			cy.waitUntil(() => fetch('cy-snippets.example.com').then((r) => r.status === 200), { timeout: 15000, interval: 500 });
 			cy.task('exec', { command: `curl --noproxy '*' -s -D - -o /dev/null -H 'Host: cy-snippets.example.com' http://fullstack/` }).then((r) => {
@@ -298,6 +299,50 @@ describe('Nginx snippets', () => {
 				cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${row.id}` }).then((data) => {
 					expect(data).to.equal(true);
 				});
+			});
+		});
+	});
+
+	it('Should refuse snippets whose location part would apply nowhere', () => {
+		const ownRoot = 'location / {\n  return 204;\n}';
+		createSnippet({ name: 'cy-server-only', server_config: 'client_max_body_size 3m;', location_config: '' }).then((snippet) => {
+			// the advanced config defines its own location /: a location part on the host would apply nowhere
+			createSnippet({ name: 'cy-loc', location_config: 'add_header X-Cy-Loc 1 always;' }).then((loc) => {
+				cy.task('backendApiPost', {
+					token:         token,
+					path:          '/api/nginx/proxy-hosts',
+					data:          proxyHost('cy-snippets-own-root.example.com', { snippets: ['cy-loc'], advanced_config: ownRoot }),
+					returnOnError: true,
+				}).then((data) => {
+					expect(data.error.code).to.equal(400);
+					expect(data.error.message_i18n).to.equal('snippets.unplaced-refused');
+				});
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${loc.id}` });
+			});
+			// a snippet without a location part is fine there, but it can't get one while the host uses it
+			cy.task('backendApiPost', {
+				token: token,
+				path:  '/api/nginx/proxy-hosts',
+				data:  proxyHost('cy-snippets-own-root.example.com', { snippets: ['cy-server-only'], advanced_config: ownRoot }),
+			}).then((host) => {
+				expect(host.meta.nginx_snippets.blocked).to.deep.equal([]);
+				cy.waitUntil(() => fetch('cy-snippets-own-root.example.com').then((r) => r.status === 204), { timeout: 15000, interval: 500 });
+				cy.task('backendApiPut', {
+					token:         token,
+					path:          `/api/nginx/snippets/${snippet.id}`,
+					data:          { location_config: 'add_header X-Cy-Loc 1 always;' },
+					returnOnError: true,
+				}).then((data) => {
+					expect(data.error.code).to.equal(400);
+					expect(data.error.message_i18n).to.equal('snippets.unplaced-hosts');
+					expect(data.error.details.kind).to.equal('snippet_unplaced');
+					expect(data.error.details.hosts.map((h) => h.id)).to.deep.equal([host.id]);
+				});
+				fetch('cy-snippets-own-root.example.com').then((r) => {
+					expect(r.status).to.equal(204);
+				});
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+				cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${snippet.id}` });
 			});
 		});
 	});

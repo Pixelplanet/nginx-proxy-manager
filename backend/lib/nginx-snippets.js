@@ -194,8 +194,17 @@ const hasPart = (snippet, part) => `${snippet?.[`${part}_config`] ?? ""}`.trim()
 
 /**
  * The host as it is rendered with its snippets: a copy whose advanced config (and each location's) ends with the
- * include lines of the snippets it uses. Unknown names (not in `snippets`, eg. a snippet removed directly in the
- * database) are left out and listed as missing.
+ * include lines of the snippets it uses.
+ *
+ * A snippet is often what protects an app (an auth_request), so what can't get its snippets is not served
+ * without them (fail closed):
+ *
+ * - unknown names (not in `snippets`, eg. a snippet removed directly in the database) are listed as missing.
+ *   One on the host itself blocks the whole host (npm_snippets_blocked: every request gets a 503, see
+ *   templates/proxy_host.conf); one on an enabled custom location is set on that location's copy as
+ *   npm_missing_snippets, and preflightLocation() (lib/nginx-locations.js) replaces the location by a 503 stub
+ * - location parts of the host's snippets that apply nowhere (unplaced, see below) block the host as well; a
+ *   save that would cause this is refused, see internalHost.assertSnippetsPlaced()
  *
  * - server parts: of the host's snippets and of every location's that is not switched off, each once
  * - location parts: the host's snippets go into its main location: the generated `location /`
@@ -207,8 +216,9 @@ const hasPart = (snippet, part) => `${snippet?.[`${part}_config`] ?? ""}`.trim()
  * @param   {Map<String, Object>} snippets  the existing snippets by name ({server_config, location_config})
  * @param   {Object}   [opts]
  * @param   {boolean}  [opts.advancedHasDefaultLocation]  the host's advanced config defines `location /`
- * @returns {Object} a copy with advanced_config, locations, npm_snippets_location and npm_snippets
- *          ({applied, missing, unplaced}) set
+ * @returns {Object} a copy with advanced_config, locations, npm_snippets_location, npm_snippets_blocked and
+ *          npm_snippets ({applied, missing, unplaced, blocked}: blocked = the host's missing and unplaced names,
+ *          empty unless the whole host is blocked) set
  */
 const expandHostSnippets = (host, snippets, opts = {}) => {
 	const out = Object.assign({}, host);
@@ -266,7 +276,9 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		if (!loc || typeof loc !== "object") {
 			return loc;
 		}
-		const names = normaliseSnippetList(loc.snippets).filter((name) => known(name));
+		const all = normaliseSnippetList(loc.snippets);
+		const names = all.filter((name) => known(name));
+		const absent = loc.enabled === false ? [] : all.filter((name) => !names.includes(name));
 		const merged =
 			index === rootIndex
 				? [...hostLocationNames, ...names.filter((n) => !hostLocationNames.includes(n))]
@@ -277,9 +289,14 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		const lines = merged
 			.filter((name) => hasPart(snippets.get(name), "location"))
 			.map((name) => includeLine(name, "location"));
-		return lines.length
-			? Object.assign({}, loc, { advanced_config: appendLines(loc.advanced_config, lines) })
-			: loc;
+		const changes = {};
+		if (lines.length) {
+			changes.advanced_config = appendLines(loc.advanced_config, lines);
+		}
+		if (absent.length) {
+			changes.npm_missing_snippets = absent;
+		}
+		return Object.keys(changes).length ? Object.assign({}, loc, changes) : loc;
 	});
 
 	let mainLines = [];
@@ -288,10 +305,14 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		placed = hostLocationNames.length > 0;
 	}
 	out.npm_snippets_location = mainLines.length ? `${mainLines.join("\n    ")}` : "";
+	const unplaced = placed ? [] : hostLocationNames;
+	const blocked = [...hostNames.filter((name) => !snippets.has(name)), ...unplaced];
+	out.npm_snippets_blocked = blocked.length > 0;
 	out.npm_snippets = {
 		applied,
 		missing,
-		unplaced: placed ? [] : hostLocationNames,
+		unplaced,
+		blocked,
 	};
 	out.npm_snippets_expanded = true;
 	return out;

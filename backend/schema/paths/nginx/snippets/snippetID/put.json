@@ -98,7 +98,7 @@
 			}
 		},
 		"400": {
-			"description": "Invalid payload, a name that is taken, a forbidden directive, or nginx rejected the snippet",
+			"description": "Invalid payload, a name that is taken, a forbidden directive, a location part that would apply nowhere in a host that uses the snippet (error.details kind snippet_unplaced lists the hosts), or nginx rejected the snippet",
 			"content": {
 				"application/json": {
 					"schema": {

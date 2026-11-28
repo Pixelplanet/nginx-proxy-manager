@@ -128,7 +128,7 @@
 			}
 		},
 		"400": {
-			"description": "Invalid payload or a forbidden directive",
+			"description": "Invalid payload or a forbidden directive, or a location part that would apply nowhere in a host that uses the snippet (error.details kind snippet_unplaced lists the hosts)",
 			"content": {
 				"application/json": {
 					"schema": {

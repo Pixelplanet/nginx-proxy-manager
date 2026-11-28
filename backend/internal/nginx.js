@@ -45,6 +45,7 @@ import {
 import { createReloadWaiter } from "../lib/nginx-reload.js";
 import {
 	expandHostSnippets,
+	normaliseSnippetList,
 	PARTS as SNIPPET_PARTS,
 	SNIPPETS_DIR,
 	snippetFile,
@@ -1891,6 +1892,11 @@ const internalNginx = {
 		}
 
 		if (state.status === "quarantined" && state.stub) {
+			// Left out, requests to the location would go to another one (often the host's main location) without
+			// the snippets it uses, eg. an auth_request: the host is rejected instead (fail closed)
+			if (state.code === "missing_snippet" || normaliseSnippetList(host.locations?.[state.index]?.snippets).length) {
+				return false;
+			}
 			state.stub = false;
 			Object.assign(
 				state,
@@ -3654,21 +3660,38 @@ const internalNginx = {
 				const rows = await proxyHostModel
 					.query()
 					.where("is_deleted", 0)
-					.andWhere("enabled", 1)
 					.allowGraph(proxyHostModel.defaultAllowGraph)
 					.withGraphFetched(`[${proxyHostModel.defaultExpand.join(", ")}]`)
 					.orderBy("id");
+				const unplaced = [];
+				const using = [];
 				for (const row of rows) {
 					if (!snippetNamesOfHost(row).some((name) => names.includes(name))) {
 						continue;
 					}
+					const host = await internalNginx.withSnippets(row, override);
+					// a location part added to a snippet that a host with its own `location /` in the advanced
+					// config uses: it would apply nowhere and block that host, see assertSnippetsPlaced()
+					if (host.npm_snippets?.unplaced?.includes(snippet.name)) {
+						unplaced.push({ id: row.id, domain_names: row.domain_names || [] });
+					}
+					using.push({ row, host });
+				}
+				if (unplaced.length) {
+					throw internalNginx.buildSnippetUnplacedError(snippet, unplaced);
+				}
+				for (const { row, host } of using) {
 					const filename = internalNginx.getConfigName("proxy_host", row.id);
-					if (readFileOrNull(filename) === null || internalNginx.isSuspended("proxy_host", row.id)) {
-						// offline (or removed for a certificate request): it picks the change up when it is configured
+					if (
+						!row.enabled ||
+						readFileOrNull(filename) === null ||
+						internalNginx.isSuspended("proxy_host", row.id)
+					) {
+						// disabled, offline (or removed for a certificate request): it picks the change up when it is
+						// configured
 						continue;
 					}
 					remember(filename);
-					const host = await internalNginx.withSnippets(row, override);
 					const states = host.locations?.length
 						? carryQuarantine(
 								await internalNginx.computeLocationStates(host.locations, modeResolver),
@@ -3745,6 +3768,20 @@ const internalNginx = {
 				throw err;
 			}
 		}),
+
+	/**
+	 * @param   {Object} snippet  {name}
+	 * @param   {Array<{id: Number, domain_names: String[]}>} hosts  the hosts its location part would apply nowhere in
+	 * @returns {errs.ValidationError} details.kind "snippet_unplaced" with the hosts
+	 */
+	buildSnippetUnplacedError: (snippet, hosts) => {
+		const err = new errs.ValidationError(
+			`The location part of snippet "${snippet.name}" would apply nowhere in ${hosts.map((h) => hostLabel("proxy_host", h)).join(", ")}: the advanced configuration defines its own location /. Use a custom location at / there, or take the snippet off ${hosts.length === 1 ? "that host" : "those hosts"} first`,
+		);
+		err.message_i18n = "snippets.unplaced-hosts";
+		err.details = { kind: "snippet_unplaced", snippet_name: snippet.name, hosts };
+		return err;
+	},
 
 	/**
 	 * Removes the files of a snippet that no host uses. Only the files, nginx doesn't read them then.

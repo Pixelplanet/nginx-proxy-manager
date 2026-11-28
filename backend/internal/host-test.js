@@ -89,7 +89,7 @@ const checkAdvancedConfigPermission = async (access, hostType, input, row) => {
 	internalHost.assertAdvancedConfigAllowed(access, input, row || undefined);
 	if (hostType === "proxy_host") {
 		// the same snippet rules as a save, see internalHost.assertSnippetsUnchanged()
-		await internalHost.assertSnippetsExist(input, row || undefined);
+		await internalHost.assertSnippetsExist(input, row || undefined, { admin: !!access.isAdmin?.() });
 	}
 };
 

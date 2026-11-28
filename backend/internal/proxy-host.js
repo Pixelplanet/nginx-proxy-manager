@@ -70,7 +70,7 @@ const internalProxyHost = {
 				internalHost.assertAdvancedConfigAllowed(access, thisData);
 
 				return internalHost
-					.assertSnippetsExist(thisData)
+					.assertSnippetsExist(thisData, undefined, { admin: !!access.isAdmin?.() })
 					.then(() => proxyHostModel.query().insertAndFetch(thisData).then(utils.omitRow(omissions())));
 			})
 			.then((row) => {
@@ -198,7 +198,9 @@ const internalProxyHost = {
 
 				// Before anything is configured or a certificate is requested
 				internalHost.assertAdvancedConfigAllowed(access, thisData, row);
-				return internalHost.assertSnippetsExist(thisData, row).then(() => row);
+				return internalHost
+					.assertSnippetsExist(thisData, row, { admin: !!access.isAdmin?.() })
+					.then(() => row);
 			})
 			.then((row) => {
 				if (createCertificate) {

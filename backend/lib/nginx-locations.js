@@ -75,6 +75,8 @@ const MESSAGES = {
 		`Host "${host}" can't be resolved right now. Requests to this location fail with 502 until it resolves.`,
 	rejected: (text) => `Disabled because nginx rejected it: ${text}`,
 	omitted: (text) => `Removed because nginx rejected it, even as a placeholder: ${text}`,
+	missingSnippet: (names) =>
+		`Not served (503): it uses the snippet ${names}, which doesn't exist (any more). Create the snippet again or take it off the location.`,
 };
 
 /**
@@ -92,14 +94,15 @@ const MESSAGE_CODES = {
 	unresolved: "unresolved",
 	rejected: "rejected",
 	omitted: "omitted",
+	missingSnippet: "missing_snippet",
 };
 
 /**
  * The message of a location state with its code and params: `host` for unresolved, `detail` (nginx's error,
- * not translated by the UI) for rejected and omitted.
+ * not translated by the UI) for rejected and omitted, `names` (comma separated) for missingSnippet.
  *
  * @param   {String}      name    a key of MESSAGES
- * @param   {Object|null} params  {host} or {detail}
+ * @param   {Object|null} params  {host}, {detail} or {names}
  * @param   {String}      [text]  what the English message says instead of params.detail, eg. not capitalised
  * @returns {{code: String, params: Object|null, message: String}}
  */
@@ -110,7 +113,13 @@ const locationMessage = (name, params = null, text = undefined) => {
 		params,
 		message:
 			typeof message === "function"
-				? message(name === "unresolved" ? params?.host : (text ?? params?.detail))
+				? message(
+						name === "unresolved"
+							? params?.host
+							: name === "missingSnippet"
+								? params?.names
+								: (text ?? params?.detail),
+					)
 				: message,
 	};
 };
@@ -315,6 +324,14 @@ const hasVariablePath = (loc) => VARIABLE_IN_PATH.test(`${loc.forward_path || ""
 const preflightLocation = (loc) => {
 	if (loc.enabled === false) {
 		return { status: "disabled", code: null, params: null, message: null };
+	}
+	// A snippet it uses is gone (see expandHostSnippets() in lib/nginx-snippets.js): not served without it, the
+	// 503 stub keeps the requests from falling through to another location
+	if (Array.isArray(loc.npm_missing_snippets) && loc.npm_missing_snippets.length) {
+		return {
+			status: "quarantined",
+			...locationMessage("missingSnippet", { names: loc.npm_missing_snippets.join(", ") }),
+		};
 	}
 	const parsed = parseLocationPath(loc.path);
 	if (!parsed.uri) {

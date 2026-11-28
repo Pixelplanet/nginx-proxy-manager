@@ -210,16 +210,71 @@ const internalHost = {
 	},
 
 	/**
-	 * For admins: every snippet name a host save adds must exist. Names the host or one of its locations already
-	 * had are not checked again (a snippet removed directly in the database is skipped when rendering, see
-	 * lib/nginx-snippets.js, and must not make the host impossible to save). Normalises the lists in place.
+	 * Every snippet name a host save adds must exist. Names the host or one of its locations already had are not
+	 * checked again: a snippet removed directly in the database blocks what uses it (503, see
+	 * lib/nginx-snippets.js) until an admin takes it off or creates it again, and must not make the host impossible
+	 * to save. Then the host's snippets must apply somewhere, see assertSnippetsPlaced(). Normalises the lists in
+	 * place.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @param   {Object}  [opts]
+	 * @param   {boolean} [opts.admin]  the caller is an admin, see assertSnippetsPlaced()
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertSnippetsExist: async (data, row, opts = {}) => {
+		await internalHost.assertSnippetsKnown(data, row);
+		await internalHost.assertSnippetsPlaced(data, row, opts);
+	},
+
+	/**
+	 * The location parts of the host's snippets go into its main location. When the host's advanced config
+	 * defines its own `location /` (and no custom location at / takes the main location's place) they would apply
+	 * nowhere, and the host would be blocked (503) when it is rendered: the save is refused instead. For callers
+	 * who aren't admins (they can't change snippets or advanced config) only when the save itself causes it.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @param   {Object}  [opts]
+	 * @param   {boolean} [opts.admin]
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertSnippetsPlaced: async (data, row, opts = {}) => {
+		const merged = {
+			advanced_config:
+				typeof data.advanced_config === "string" ? data.advanced_config : row?.advanced_config || "",
+			snippets: typeof data.snippets !== "undefined" ? data.snippets : row?.snippets,
+			locations: Array.isArray(data.locations) ? data.locations : row?.locations || [],
+		};
+		if (!normaliseSnippetList(merged.snippets).length) {
+			return;
+		}
+		const after = (await internalNginx.withSnippets(merged)).npm_snippets?.unplaced || [];
+		if (!after.length) {
+			return;
+		}
+		const before = row ? (await internalNginx.withSnippets(row)).npm_snippets?.unplaced || [] : [];
+		if (!opts.admin && after.every((name) => before.includes(name))) {
+			return;
+		}
+		const err = new errs.ValidationError(
+			`The location part of the snippet ${after.join(", ")} would apply nowhere: the advanced configuration defines its own location /. Use a custom location at / instead, or take the snippet off the host`,
+		);
+		err.message_i18n = "snippets.unplaced-refused";
+		throw err;
+	},
+
+	/**
+	 * See assertSnippetsExist()
 	 *
 	 * @param   {Object}  data
 	 * @param   {Object}  [row]
 	 * @returns {Promise}
 	 * @throws  {ValidationError}
 	 */
-	assertSnippetsExist: async (data, row) => {
+	assertSnippetsKnown: async (data, row) => {
 		const before = new Set(row ? snippetNamesOfHost(row) : []);
 		if (typeof data.snippets !== "undefined") {
 			data.snippets = normaliseSnippetList(data.snippets);
