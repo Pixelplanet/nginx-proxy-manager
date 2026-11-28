@@ -95,7 +95,7 @@
 				},
 				"nginx_snippets": {
 					"type": ["object", "null"],
-					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that can't cover the host because its advanced config defines locations of its own) and blocked (the host's own missing and unplaced names: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead)",
+					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that can't cover the host because its advanced config defines locations of its own), refused (snippets of the host or an enabled custom location whose server part defines a location without the modifier ^~ or = or a name, which a regex location could catch; saved before this was refused, or a file the part includes changed since; none of their files are included) and blocked (the host's own missing and unplaced names and every refused one: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead)",
 					"properties": {
 						"applied": {
 							"type": "array",
@@ -110,6 +110,12 @@
 							}
 						},
 						"unplaced": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"refused": {
 							"type": "array",
 							"items": {
 								"type": "string"

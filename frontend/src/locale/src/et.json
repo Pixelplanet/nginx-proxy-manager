@@ -1286,6 +1286,9 @@
 	"snippets.part.forbidden-directive": {
 		"defaultMessage": "see kirjutab NPM-i hallatavatesse failidesse või kaasab neid"
 	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "selle location vajab modifikaatorit ^~ või = (või nime, @…): ilma selleta võib hosti regex-location selle päringud kinni püüda, nt auth_request alampäringu. Kirjuta location ^~ /tee"
+	},
 	"snippets.part.too-long": {
 		"defaultMessage": "see on pikem kui 64 KiB"
 	},
@@ -1298,11 +1301,14 @@
 	"snippets.readonly": {
 		"defaultMessage": "Koodilõigud (määras administraator): {names}"
 	},
+	"snippets.refused": {
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: koodilõigu {names} serveri osa määrab location'i ilma ^~ või = modifikaatorita (salvestatud enne, kui see keelati), mille hosti regex-location võiks kinni püüda. Muuda see koodilõikude lehel kujule location ^~ /tee või location = /tee."
+	},
 	"snippets.server-config": {
 		"defaultMessage": "Serveri osa"
 	},
 	"snippets.server-config.hint": {
-		"defaultMessage": "Lisatakse iga koodilõiku kasutava hosti serveri tasemele, kas hostil endal või mõnel tema kohandatud asukohal. Näiteks sisemine location, kuhu auth_request saadetakse."
+		"defaultMessage": "Lisatakse iga koodilõiku kasutava hosti serveri tasemele, kas hostil endal või mõnel tema kohandatud asukohal. Näiteks sisemine location, kuhu auth_request saadetakse: kirjuta see kujul location ^~ /tee või location = /tee, et ükski hosti regex-location ei saaks selle päringuid kinni püüda."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx aktsepteerib koodilõiku (kontrollitud testhostis{count, plural, =0 {} =1 { ja seda kasutavas hostis} other { ja # seda kasutavas hostis}})."

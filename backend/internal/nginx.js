@@ -45,6 +45,7 @@ import {
 import { createReloadWaiter } from "../lib/nginx-reload.js";
 import {
 	advancedDefinesLocation,
+	checkServerPartLocations,
 	expandHostSnippets,
 	normaliseSnippetList,
 	PARTS as SNIPPET_PARTS,
@@ -3268,6 +3269,9 @@ const internalNginx = {
 			// snippet files that differ from the database (eg. restored from an old backup): rewritten, and the
 			// hosts that include them are regenerated
 			const snippetsChanged = opts.only ? false : await internalNginx.syncSnippetFiles();
+			// snippets saved before their server part's plain-prefix and regex locations were refused: the hosts
+			// that use them are regenerated, blocked (503), see expandHostSnippets()
+			const refusedSnippets = opts.only ? [] : await internalNginx.refusedSnippetNames();
 
 			const { results } = await internalNginx.configureEnabledHosts({
 				only: opts.only,
@@ -3288,6 +3292,8 @@ const internalNginx = {
 						text === null ||
 						fs.existsSync(`${filename}.err`) ||
 						(snippetsChanged && hostType === "proxy_host" && snippetNamesOfHost(row).length > 0) ||
+						(hostType === "proxy_host" &&
+							snippetNamesOfHost(row).some((name) => refusedSnippets.includes(name))) ||
 						(hostType === "proxy_host" &&
 							Array.isArray(row.locations) &&
 							row.locations.length > 0 &&
@@ -3510,10 +3516,40 @@ const internalNginx = {
 		const hostLocationParts = normaliseSnippetList(host.snippets).some((name) =>
 			`${snippets.get(name)?.location_config ?? ""}`.trim(),
 		);
+		const includes = createIncludeReader();
 		return expandHostSnippets(host, snippets, {
-			advancedHasLocation:
-				hostLocationParts && advancedDefinesLocation(host.advanced_config, createIncludeReader()),
+			advancedHasLocation: hostLocationParts && advancedDefinesLocation(host.advanced_config, includes),
+			includes,
 		});
+	},
+
+	/**
+	 * The snippets whose server part defines a location that a regex location could take requests from (saved
+	 * before this was refused, or a file the part includes changed since), see checkServerPartLocations() in
+	 * lib/nginx-snippets.js. Each is logged: the hosts that use it answer 503 until it is fixed. Never throws.
+	 *
+	 * @returns {Promise<String[]>} their names
+	 */
+	refusedSnippetNames: async () => {
+		let rows;
+		try {
+			rows = await nginxSnippetModel.query().where("is_deleted", 0);
+		} catch (err) {
+			logger.error(`Could not load the nginx snippets: ${err.message}`);
+			return [];
+		}
+		const includes = createIncludeReader();
+		const names = [];
+		for (const row of rows) {
+			const problem = checkServerPartLocations(row.server_config, includes);
+			if (problem) {
+				names.push(row.name);
+				logger.warn(
+					`Snippet "${row.name}": ${problem.reason}. The proxy hosts that use it answer every request with 503 until the location is changed to ^~ or =`,
+				);
+			}
+		}
+		return names;
 	},
 
 	/**

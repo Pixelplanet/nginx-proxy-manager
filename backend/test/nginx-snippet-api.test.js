@@ -106,7 +106,7 @@ beforeEach(() => {
 });
 
 const SERVER =
-	"location /internal/authelia/authz {\n  internal;\n  proxy_pass http://127.0.0.1:9091/api/authz/auth-request;\n}";
+	"location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://127.0.0.1:9091/api/authz/auth-request;\n}";
 const LOCATION = "auth_request /internal/authelia/authz;\nproxy_set_header Remote-User $user;";
 
 let nextHostId = 100;
@@ -243,6 +243,60 @@ describe("create, update, delete", () => {
 		assert.equal(tests, 0);
 	});
 
+	it("refuses server part locations a regex location could catch (400 with the location line), before nginx", async () => {
+		const plain = "location /internal/sso {\n  internal;\n  proxy_pass http://127.0.0.1:9091;\n}";
+		const failure = (promise) =>
+			promise.then(
+				() => null,
+				(e) => e,
+			);
+		const created = await failure(internalSnippet.create(access, { name: "plain", server_config: plain }));
+		assert.ok(created instanceof errs.ValidationError, created?.message);
+		assert.equal(created.status, 400);
+		assert.equal(created.public, true);
+		assert.deepEqual(created.details, {
+			kind: "snippet_part",
+			part: "server",
+			code: "location_modifier",
+			detail: "location /internal/sso",
+		});
+		assert.match(created.message, /^Server part: location \/internal\/sso: .*\^~ or =/);
+		for (const text of ["location ~ ^/internal/ { internal; }", "location ^~ /a { }\nlocation /b { }"]) {
+			const err = await failure(internalSnippet.create(access, { name: "plain", server_config: text }));
+			assert.equal(err?.details?.code, "location_modifier", text);
+		}
+		// also in a file it includes
+		fs.mkdirSync("/data/nginx/custom", { recursive: true });
+		fs.writeFileSync("/data/nginx/custom/sso-locs.conf", "location /internal/inc { internal; }\n");
+		const included = await failure(
+			internalSnippet.create(access, {
+				name: "plain",
+				server_config: "include /data/nginx/custom/sso-locs.conf;",
+			}),
+		);
+		assert.equal(included?.details?.detail, "location /internal/inc");
+		// the test endpoint and an update are refused the same way
+		const tested = await failure(internalSnippet.test(access, { name: "plain", server_config: plain }));
+		assert.equal(tested?.details?.code, "location_modifier");
+		const authelia = await db("nginx_snippet").where("name", "authelia").first();
+		const updated = await failure(internalSnippet.update(access, { id: authelia.id, server_config: plain }));
+		assert.equal(updated?.details?.code, "location_modifier");
+		assert.equal((await db("nginx_snippet").where("id", authelia.id).first()).server_config, SERVER);
+		assert.equal(await db("nginx_snippet").where("name", "plain").first(), undefined);
+		assert.equal(file("/data/nginx/snippets/plain.server.conf"), null);
+		assert.equal(tests, 0);
+		// ^~, = and named locations, and a plain location in the location part, are fine
+		for (const [name, server_config] of [
+			["caret", "location ^~ /internal/caret { internal; return 204; }"],
+			["exact", "location = /internal/exact { internal; return 204; }"],
+			["named", "location @named_signin { return 302 /x; }"],
+		]) {
+			const row = await internalSnippet.create(access, { name, server_config });
+			assert.equal(row.name, name);
+			await internalSnippet.delete(access, { id: row.id });
+		}
+	});
+
 	it("refuses a snippet nginx rejects: nothing is saved, no file is left", async () => {
 		const err = await internalSnippet
 			.create(access, { name: "broken", server_config: "", location_config: "proxy_set_header A 1;\nBROKEN;" })
@@ -304,7 +358,13 @@ describe("create, update, delete", () => {
 		// only the hosts that use it are rewritten
 		assert.equal(file(`/data/nginx/proxy_host/${other}.conf`), otherBefore);
 		const meta = (await hostRow(id)).meta;
-		assert.deepEqual(meta.nginx_snippets, { applied: ["authelia"], missing: [], unplaced: [], blocked: [] });
+		assert.deepEqual(meta.nginx_snippets, {
+			applied: ["authelia"],
+			missing: [],
+			unplaced: [],
+			refused: [],
+			blocked: [],
+		});
 	});
 
 	it("refuses a location part that can't cover a host that uses the snippet", async () => {
@@ -548,9 +608,60 @@ describe("rendered host configs", () => {
 			applied: ["authelia"],
 			missing: ["ghost"],
 			unplaced: [],
+			refused: [],
 			blocked: ["ghost"],
 		});
 		assert.equal(meta.nginx_online, true);
+	});
+
+	it("blocks every host that uses a snippet saved before plain prefix server part locations were refused", async () => {
+		const legacy = "location /internal/legacy {\n  internal;\n  proxy_pass http://127.0.0.1:9091;\n}";
+		await db("nginx_snippet").insert({
+			...ts,
+			owner_user_id: 1,
+			name: "legacy",
+			description: "",
+			server_config: legacy,
+			location_config: "auth_request /internal/legacy;",
+			meta: "{}",
+		});
+		const onHost = await insertHost({ snippets: ["legacy"] });
+		const onLocation = await insertHost({
+			snippets: [],
+			locations: [loc("/admin", { snippets: ["legacy"] }), loc("/public")],
+		});
+		for (const id of [onHost, onLocation]) {
+			const meta = await internalNginx.configure(proxyHostModel, "proxy_host", await hostRow(id), {
+				reload: false,
+			});
+			const text = file(`/data/nginx/proxy_host/${id}.conf`);
+			assert.match(blockStatement(text) || "", /return 503;/, text);
+			// none of its files are included
+			assert.ok(!text.includes("legacy."), text);
+			assert.deepEqual(meta.nginx_snippets.refused, ["legacy"]);
+			assert.deepEqual(meta.nginx_snippets.blocked, ["legacy"]);
+			assert.deepEqual(meta.nginx_snippets.missing, []);
+			assert.equal(meta.nginx_online, true);
+		}
+		// found at startup, so the hosts that use it are regenerated
+		assert.deepEqual(await internalNginx.refusedSnippetNames(), ["legacy"]);
+		// fixed with ^~: served again
+		const row = await db("nginx_snippet").where("name", "legacy").first();
+		await internalSnippet.update(access, {
+			id: row.id,
+			server_config: legacy.replace("location /", "location ^~ /"),
+		});
+		const meta = (await hostRow(onHost)).meta;
+		assert.deepEqual(meta.nginx_snippets.refused, []);
+		assert.deepEqual(meta.nginx_snippets.blocked, []);
+		const text = file(`/data/nginx/proxy_host/${onHost}.conf`);
+		assert.equal(blockStatement(text), null);
+		assert.ok(text.includes("include /data/nginx/snippets/legacy.server.conf;"), text);
+		assert.deepEqual(await internalNginx.refusedSnippetNames(), []);
+		for (const id of [onHost, onLocation]) {
+			await db("proxy_host").where("id", id).update({ snippets: "[]", locations: "[]" });
+		}
+		await internalSnippet.delete(access, { id: row.id });
 	});
 
 	it("keeps ACME challenges of a blocked host with a Let's Encrypt certificate working", async () => {

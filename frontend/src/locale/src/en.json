@@ -1286,6 +1286,9 @@
 	"snippets.part.forbidden-directive": {
 		"defaultMessage": "it writes to or includes files that NPM manages"
 	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "a location in it needs the modifier ^~ or = (or a name, @…): without it a regex location of the host can catch its requests, eg. the auth_request subrequest. Write location ^~ /path"
+	},
 	"snippets.part.too-long": {
 		"defaultMessage": "it is longer than 64 KiB"
 	},
@@ -1298,11 +1301,14 @@
 	"snippets.readonly": {
 		"defaultMessage": "Snippets (set by an admin): {names}"
 	},
+	"snippets.refused": {
+		"defaultMessage": "Every request to this host gets a 503: the server part of the snippet {names} defines a location without ^~ or = (saved before this was refused), which a regex location of the host could catch. Change it to location ^~ /path or location = /path on the Snippets page."
+	},
 	"snippets.server-config": {
 		"defaultMessage": "Server part"
 	},
 	"snippets.server-config.hint": {
-		"defaultMessage": "Included at server level of every host that uses the snippet, on the host or on one of its custom locations. For example the internal location an auth_request goes to."
+		"defaultMessage": "Included at server level of every host that uses the snippet, on the host or on one of its custom locations. For example the internal location an auth_request goes to: write it as location ^~ /path or location = /path, so that no regex location of the host can catch its requests."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx accepts the snippet (checked in a test host{count, plural, =0 {} =1 { and in the host that uses it} other { and in the # hosts that use it}})."

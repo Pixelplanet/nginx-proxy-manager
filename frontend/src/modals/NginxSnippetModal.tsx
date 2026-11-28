@@ -30,7 +30,11 @@ const PART_ERROR_KEYS: Record<string, string> = {
 	too_long: "snippets.part.too-long",
 	unbalanced_braces: "snippets.part.unbalanced-braces",
 	forbidden_directive: "snippets.part.forbidden-directive",
+	location_modifier: "snippets.part.location-modifier",
 };
+
+// codes whose details.detail (the directive or the location line, as the server read it) is shown below the text
+const PART_ERROR_DETAIL = new Set(["forbidden_directive", "location_modifier"]);
 
 /** "app.example.com, #4": the hosts of a 409 (snippet in use) or a snippet_unplaced error */
 const hostNames = (hosts?: { id: number; domainNames?: string[] }[]) =>
@@ -55,8 +59,8 @@ const errorContent = (err: unknown): ReactNode => {
 				{ id: "snippets.part-error" },
 				{ part: err.details.part, reason: intl.formatMessage({ id: reasonKey }) },
 			);
-			// a forbidden directive: which one and why, as the server says it
-			return err.details.code === "forbidden_directive" && err.details.detail ? (
+			// a forbidden directive (which one and why, as the server says it) or the refused location line
+			return PART_ERROR_DETAIL.has(err.details.code) && err.details.detail ? (
 				<>
 					{text}
 					<div className="small text-break mt-1">{err.details.detail}</div>

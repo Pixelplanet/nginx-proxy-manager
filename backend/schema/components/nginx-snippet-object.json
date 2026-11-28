@@ -42,7 +42,7 @@
 		"server_config": {
 			"type": "string",
 			"maxLength": 65536,
-			"description": "Included at server level of every proxy host that uses the snippet (on the host or one of its custom locations), eg. the internal location the auth_request goes to. At most 65536 bytes of UTF-8 (checked by the server; maxLength only bounds the characters)",
+			"description": "Included at server level of every proxy host that uses the snippet (on the host or one of its custom locations), eg. the internal location the auth_request goes to. Its locations (also in files it includes) must use the modifier ^~ or = or be named (@name): a plain prefix or regex location could be caught by a regex location of the host. At most 65536 bytes of UTF-8 (checked by the server; maxLength only bounds the characters)",
 			"example": "location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}"
 		},
 		"location_config": {

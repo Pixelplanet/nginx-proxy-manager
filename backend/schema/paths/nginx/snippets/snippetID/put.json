@@ -98,7 +98,7 @@
 			}
 		},
 		"400": {
-			"description": "Invalid payload (error.details kind snippet_part names the part), a name that is taken, a forbidden directive, a location part that can't cover a host that uses the snippet (its advanced configuration defines locations) (error.details kind snippet_unplaced lists the hosts), or nginx rejected the snippet",
+			"description": "Invalid payload (error.details kind snippet_part names the part and the code; code location_modifier: a location of the server part without ^~ or = or a name, detail is its location line), a name that is taken, a forbidden directive, a location part that can't cover a host that uses the snippet (its advanced configuration defines locations) (error.details kind snippet_unplaced lists the hosts), or nginx rejected the snippet",
 			"content": {
 				"application/json": {
 					"schema": {

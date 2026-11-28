@@ -601,7 +601,10 @@ export interface NginxSnippetStatus {
 	missing: string[];
 	// location parts of the host's snippets that apply nowhere (the advanced config defines location /)
 	unplaced: string[];
-	// the host's own missing and unplaced names: while not empty, every request to the host gets a 503. A custom
+	// snippets whose server part defines a location without ^~ or = (saved before that was refused): they block
+	// every host that uses them (older servers don't send it)
+	refused?: string[];
+	// the host's own missing and unplaced names and every refused one: while not empty, every request to the host gets a 503. A custom
 	// location with a missing snippet is quarantined instead (code missing_snippet)
 	blocked?: string[];
 }

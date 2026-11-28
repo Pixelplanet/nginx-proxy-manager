@@ -213,9 +213,10 @@ const readRegularFile = (file, maxSize = MAX_FILE_SIZE) => {
  * @param   {Function} [io.readdir]   (dir) => String[] of names, throws when it can't be listed
  * @param   {String}   [io.prefix]    the nginx config prefix relative includes are resolved against
  * @returns {{scan: (advancedConfig: String) => {directives: Set<String>, unreadable: boolean, files: String[],
- *          usesUriVariable: boolean}}} directives: the names of the top-level statements of every included file
- *          (nested includes too); files: the files read; usesUriVariable: a statement of an included file (at any
- *          depth) reads $uri or $document_uri
+ *          usesUriVariable: boolean, locations: Array<{args: String[], file: String}>}}} directives: the names of the
+ *          top-level statements of every included file (nested includes too); files: the files read;
+ *          usesUriVariable: a statement of an included file (at any depth) reads $uri or $document_uri; locations:
+ *          the arguments of the top-level location blocks of the included files, with the file
  */
 // statements of the rewrite phase (ngx_http_rewrite_module, set-misc's set_*, set_by_lua*): a nested location doesn't
 // run its parent's, see rewritePhase()
@@ -279,7 +280,7 @@ const createIncludeReader = (io = {}) => {
 		if (scanCache.has(text)) {
 			return scanCache.get(text);
 		}
-		const result = { directives: new Set(), unreadable: false, files: [], usesUriVariable: false };
+		const result = { directives: new Set(), unreadable: false, files: [], usesUriVariable: false, locations: [] };
 		const walk = (configText, chain, own) => {
 			if (!INCLUDE_WORD.test(configText) && own) {
 				return;
@@ -294,6 +295,9 @@ const createIncludeReader = (io = {}) => {
 				const name = statement.tokens[0];
 				if (!own) {
 					result.directives.add(name);
+					if (name === "location" && statement.end === "{") {
+						result.locations.push({ args: statement.tokens.slice(1), file: chain[chain.length - 1] });
+					}
 				}
 				if (name !== "include" || statement.end === "{") {
 					continue;

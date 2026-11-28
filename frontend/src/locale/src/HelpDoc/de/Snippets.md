@@ -8,7 +8,11 @@ Admins legen Snippets an und setzen sie bei Hosts. Ein Container kann mit dem La
 Ein Snippet hat zwei Teile, beide optional:
 
 - **Server-Teil**: wird auf Server-Ebene jedes Hosts eingebunden, der das Snippet verwendet,
-  zum Beispiel die interne Location, an die der `auth_request` geht.
+  zum Beispiel die interne Location, an die der `auth_request` geht. Seine Locations müssen mit
+  `^~` oder `=` geschrieben werden (oder benannt sein, `@name`): nginx zieht eine Regex-Location
+  des Hosts einer einfachen Präfix-Location vor, sie würde also den `auth_request` abfangen und
+  jede Anfrage durchlassen. Ein Speichern mit einer einfachen Präfix- oder Regex-Location wird
+  abgelehnt.
 - **Location-Teil**: wird in jede Location eingebunden, die es verwendet. Die Snippets des
   Hosts gelten für den ganzen Host: die Haupt-Location, jede Custom Location (auch Regex-
   Locations) und die Locations für gecachte Assets. Die Snippets einer Custom Location gelten
@@ -49,4 +53,9 @@ Benutzer, die keine Admins sind, können Snippets nicht ändern. Sie können auc
 Location mit Snippets nicht löschen, umbenennen (`/x` und `^~ /x` sind dieselbe Location, `/x/`
 ist eine andere) oder ausschalten, und keine Location hinzufügen, die ihr Anfragen wegnimmt
 (eine Regex-Location oder eine innerhalb ihres Pfads) oder einer Location aus dem Server-Teil
-eines Snippets. Schreibe diese internen Locations mit `^~`, wie oben.
+eines Snippets.
+
+Ein Snippet, das gespeichert wurde, bevor einfache Präfix- und Regex-Locations im Server-Teil
+abgelehnt wurden, wird nicht verwendet: jeder Host, der es verwendet (am Host oder an einer
+Custom Location), bekommt für jede Anfrage 503, und sein Status nennt das Snippet, bis die
+Location auf `^~` oder `=` geändert ist.

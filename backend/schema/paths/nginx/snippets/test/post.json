@@ -128,7 +128,7 @@
 			}
 		},
 		"400": {
-			"description": "Invalid payload or a forbidden directive (error.details kind snippet_part names the part), or a location part that can't cover a host that uses the snippet (its advanced configuration defines locations) (error.details kind snippet_unplaced lists the hosts)",
+			"description": "Invalid payload or a forbidden directive (error.details kind snippet_part names the part and the code; code location_modifier: a location of the server part without ^~ or = or a name, detail is its location line), or a location part that can't cover a host that uses the snippet (its advanced configuration defines locations) (error.details kind snippet_unplaced lists the hosts)",
 			"content": {
 				"application/json": {
 					"schema": {

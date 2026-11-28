@@ -7,7 +7,10 @@ snippets and put them on hosts. A container can ask for snippets with the `npm.s
 A snippet has two parts, both optional:
 
 - **Server part**: included at server level of every host that uses the snippet, for example
-  the internal location the `auth_request` goes to.
+  the internal location the `auth_request` goes to. Its locations must be written with `^~` or
+  `=` (or be named, `@name`): nginx prefers a regex location of the host over a plain prefix
+  location, so it would catch the `auth_request` and let every request through. A save with a
+  plain prefix or regex location is refused.
 - **Location part**: included in each location that uses it. The host's snippets apply to the
   whole host: the main location, every custom location (regex ones too) and the cached-asset
   locations. A custom location's snippets apply to that location only. For example
@@ -46,4 +49,8 @@ locations instead.
 Users who aren't admins can't change snippets. They also can't delete, rename (`/x` and `^~ /x`
 are the same location, `/x/` is another one) or switch off a custom location with snippets, or
 add a location that takes requests away from it (a regex location, or one within its path),
-or from a location of a snippet's server part. Write those internal locations with `^~`, as above.
+or from a location of a snippet's server part.
+
+A snippet saved before plain prefix and regex locations were refused in server parts is not
+used: every host that uses it (on the host or on a custom location) gets a 503 for every
+request, and its status names the snippet, until the location is changed to `^~` or `=`.

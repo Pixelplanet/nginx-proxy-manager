@@ -2,8 +2,9 @@
  * Named nginx config snippets: admin-managed pieces of nginx configuration that proxy hosts and their custom
  * locations include by name, eg. the two halves of an SSO setup with an auth proxy (Authelia, Authentik):
  *
- * - the server part (an internal `location /internal/authelia { ... }` the auth_request goes to) is included at
- *   server level of every host that uses the snippet, on the host or on one of its custom locations
+ * - the server part (an internal `location ^~ /internal/authelia { ... }` the auth_request goes to) is included at
+ *   server level of every host that uses the snippet, on the host or on one of its custom locations. Its locations
+ *   must be `^~`, `=` or named ones, see checkServerPartLocations()
  * - the location part (`auth_request ...; error_page 401 =302 ...; proxy_set_header Remote-User ...;`) is
  *   included in each proxied location that uses it. A host's snippets apply to the whole host: every location
  *   NPM renders for it (the generated `location /`, every custom location, also regex and named ones, and the
@@ -109,14 +110,98 @@ const splitLabelSnippets = (value) => {
 };
 
 /**
+ * How nginx reads the arguments of a location block (ngx_http_core_location() in src/http/ngx_http_core_module.c):
+ * with two arguments the first is the modifier (`= /x`, `^~ /x`, `~ re`, `~* re`, anything else nginx rejects),
+ * with one the modifier may be written onto the URI (`=/x`, `^~/x`, `~re`, `~*re`); `@name` is a named location,
+ * anything else a plain prefix location.
+ *
+ * @param   {String[]} args  the location's arguments, as the tokenizer reads them
+ * @returns {"exact"|"noregex"|"regex"|"named"|"prefix"|"invalid"}
+ */
+const locationKind = (args) => {
+	if (args.length === 2) {
+		const modifier = `${args[0]}`;
+		if (modifier === "=") {
+			return "exact";
+		}
+		if (modifier === "^~") {
+			return "noregex";
+		}
+		return modifier === "~" || modifier === "~*" ? "regex" : "invalid";
+	}
+	if (args.length !== 1) {
+		return "invalid";
+	}
+	const name = `${args[0]}`;
+	if (name.startsWith("=")) {
+		return "exact";
+	}
+	if (name.startsWith("^~")) {
+		return "noregex";
+	}
+	if (name.startsWith("~")) {
+		return "regex";
+	}
+	return name.startsWith("@") ? "named" : "prefix";
+};
+
+/**
+ * The locations a snippet's server part defines at server level must be ones no regex location of the host can
+ * take requests from: `^~` or `=` locations, or named ones (`@name`). nginx picks a plain prefix location only
+ * when no regex location matches the URI, so `location /internal/authelia/authz` next to any regex location of the
+ * host that matches it (an admin's own `~ ^/`, a non-admin can't add one) would answer the auth_request subrequest
+ * from the app with 200: every request would pass. A regex location in a server part has the same problem with
+ * the host's regex locations that come before it. Locations nested in a `^~` location are covered by it.
+ *
+ * Server level are the top-level blocks of the part and of the files it includes (also nested includes).
+ *
+ * @param   {String} text  a server part
+ * @param   {Object} [includes]  from createIncludeReader() (lib/nginx-includes.js); without it included files
+ *                               aren't read
+ * @returns {{code: String, reason: String, detail: String}|null} code location_modifier and the location line
+ *          (detail, cut to 200 characters) of the first location that is refused, null when there is none
+ */
+const checkServerPartLocations = (text, includes = null) => {
+	const value = `${text ?? ""}`;
+	const found = [];
+	if (/location/.test(value)) {
+		for (const statement of scanNginxConfig(value).statements) {
+			if (statement.depth === 0 && statement.tokens[0] === "location") {
+				found.push({ args: statement.tokens.slice(1), file: null });
+			}
+		}
+	}
+	if (includes && /include/.test(value)) {
+		found.push(...(includes.scan(value).locations || []));
+	}
+	for (const loc of found) {
+		const kind = locationKind(loc.args);
+		if (kind === "exact" || kind === "noregex" || kind === "named") {
+			continue;
+		}
+		const detail = ["location", ...loc.args].join(" ").slice(0, 200);
+		const where = loc.file ? ` (in ${loc.file})` : "";
+		return {
+			code: "location_modifier",
+			reason: `${detail}${where}: a location of the server part needs the modifier ^~ or = (or a name, @...), otherwise a regex location of the host can catch its requests`,
+			detail,
+		};
+	}
+	return null;
+};
+
+/**
  * Checks one part of a snippet before it is saved. The same file directive rules as advanced config apply
  * (lib/nginx-advanced.js), and the braces must be balanced as nginx reads them (a part is included on its own:
- * an unclosed block would swallow the rest of the host's config).
+ * an unclosed block would swallow the rest of the host's config). A server part's locations must be `^~`, `=` or
+ * named ones, see checkServerPartLocations().
  *
  * @param   {String} text
- * @returns {{code: String, reason: String}|null} null when the part may be saved
+ * @param   {String} [part]      server or location
+ * @param   {Object} [includes]  see checkServerPartLocations()
+ * @returns {{code: String, reason: String, detail?: String}|null} null when the part may be saved
  */
-const checkSnippetPart = (text) => {
+const checkSnippetPart = (text, part = "location", includes = null) => {
 	const value = `${text ?? ""}`;
 	if (Buffer.byteLength(value, "utf8") > MAX_PART_BYTES) {
 		return { code: "too_long", reason: `it is longer than ${MAX_PART_BYTES / 1024} KiB` };
@@ -128,7 +213,7 @@ const checkSnippetPart = (text) => {
 	if (forbidden) {
 		return { code: "forbidden_directive", reason: forbidden.reason };
 	}
-	return null;
+	return part === "server" ? checkServerPartLocations(value, includes) : null;
 };
 
 /**
@@ -291,6 +376,9 @@ const advancedDefinesLocation = (advanced, includes = null) => {
  *   npm_missing_snippets, and preflightLocation() (lib/nginx-locations.js) replaces the location by a 503 stub
  * - location parts of the host's snippets that can't cover the whole host (unplaced, see below) block the host
  *   as well; a save that would cause this is refused, see internalHost.assertSnippetsPlaced()
+ * - a snippet whose server part defines a location that a regex location could take requests from (refused, see
+ *   checkServerPartLocations(); saved before such snippets were refused, or a file it includes changed since)
+ *   blocks every host that uses it, on the host or on an enabled custom location. None of its files are included.
  *
  * - server parts: of the host's snippets and of every location's that is not switched off, each once
  * - location parts: the host's snippets apply to the whole host. They go into the generated `location /` and the
@@ -305,9 +393,11 @@ const advancedDefinesLocation = (advanced, includes = null) => {
  * @param   {Object}   [opts]
  * @param   {boolean}  [opts.advancedHasLocation]  the host's advanced config defines a location, see
  *                                                 advancedDefinesLocation()
+ * @param   {Object}   [opts.includes]  from createIncludeReader() (lib/nginx-includes.js): the files the server
+ *                                      parts include are checked too, see checkServerPartLocations()
  * @returns {Object} a copy with advanced_config, locations, npm_snippets_location, npm_snippets_blocked and
- *          npm_snippets ({applied, missing, unplaced, blocked}: blocked = the host's missing and unplaced names,
- *          empty unless the whole host is blocked) set
+ *          npm_snippets ({applied, missing, unplaced, refused, blocked}: blocked = the host's missing and unplaced
+ *          names and every refused one, empty unless the whole host is blocked) set
  */
 const expandHostSnippets = (host, snippets, opts = {}) => {
 	const out = Object.assign({}, host);
@@ -315,11 +405,17 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 	const locations = Array.isArray(host.locations) ? host.locations : [];
 	const missing = [];
 	const applied = [];
+	const refused = snippetNamesOfHost({
+		snippets: hostNames,
+		locations: locations.filter((loc) => loc && loc.enabled !== false),
+	}).filter(
+		(name) => snippets.has(name) && checkServerPartLocations(snippets.get(name)?.server_config, opts.includes),
+	);
 	const known = (name) => {
-		if (snippets.has(name)) {
+		if (snippets.has(name) && !refused.includes(name)) {
 			return true;
 		}
-		if (!missing.includes(name)) {
+		if (!snippets.has(name) && !missing.includes(name)) {
 			missing.push(name);
 		}
 		return false;
@@ -355,14 +451,18 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 	}
 	out.advanced_config = appendLines(host.advanced_config, serverLines);
 
-	const hostLocationNames = hostNames.filter((name) => snippets.has(name) && hasPart(snippets.get(name), "location"));
+	const hostLocationNames = hostNames.filter(
+		(name) => snippets.has(name) && !refused.includes(name) && hasPart(snippets.get(name), "location"),
+	);
 	out.locations = locations.map((loc) => {
 		if (!loc || typeof loc !== "object") {
 			return loc;
 		}
 		const all = normaliseSnippetList(loc.snippets);
 		const names = all.filter((name) => known(name));
-		const absent = loc.enabled === false ? [] : all.filter((name) => !names.includes(name));
+		// a refused snippet blocks the whole host instead
+		const absent =
+			loc.enabled === false ? [] : all.filter((name) => !names.includes(name) && !refused.includes(name));
 		const merged = [...hostLocationNames, ...names.filter((n) => !hostLocationNames.includes(n))];
 		const lines = merged
 			.filter((name) => hasPart(snippets.get(name), "location"))
@@ -379,12 +479,13 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 
 	const unplaced = opts.advancedHasLocation ? hostLocationNames : [];
 	out.npm_snippets_location = hostLocationNames.map((name) => includeLine(name, "location")).join("\n    ");
-	const blocked = [...hostNames.filter((name) => !snippets.has(name)), ...unplaced];
+	const blocked = normaliseSnippetList([...hostNames.filter((name) => !snippets.has(name)), ...unplaced, ...refused]);
 	out.npm_snippets_blocked = blocked.length > 0;
 	out.npm_snippets = {
 		applied,
 		missing,
 		unplaced,
+		refused,
 		blocked,
 	};
 	out.npm_snippets_expanded = true;
@@ -537,8 +638,8 @@ const serverPartLocations = (text) =>
  * - a prefix or exact location within the path of one of them (`/outpost.goauthentik.io/auth`, `= /internal/x`)
  * - when one of them is a regex location: any exact or `^~` location, and a modifier changed to `^~`
  *
- * Named locations can't catch requests. An admin's own regex locations are left alone: snippets should define
- * their internal locations with `^~` (see the docs), which no regex location can take over.
+ * Named locations can't catch requests. An admin's own regex locations are left alone: a server part may only
+ * define `^~`, `=` and named locations (see checkServerPartLocations()), which no regex location can take over.
  *
  * @param   {Array} locations    incoming
  * @param   {Array} [saved]      the host's saved locations
@@ -613,12 +714,14 @@ export {
 	checkLabelAdvancedConfig,
 	checkLocationSnippetChange,
 	checkServerLocationShadowing,
+	checkServerPartLocations,
 	checkSnippetPart,
 	expandHostSnippets,
 	includeLine,
 	isValidSnippetName,
 	LABEL_DIRECTIVES,
 	locationKey,
+	locationKind,
 	MAX_LABEL_CONFIG_BYTES,
 	MAX_PART_BYTES,
 	MAX_SNIPPETS_PER_LIST,

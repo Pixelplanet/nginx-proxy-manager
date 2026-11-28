@@ -76,15 +76,22 @@ export function SnippetsReadOnly({ names }: { names?: string[] }) {
 /**
  * What the server reported about the host's snippets when it last rendered them. Nothing is served without its
  * snippets: the host's own missing (or unplaced) ones block the whole host (503), a missing one on a custom
- * location only that location.
+ * location only that location. A refused one (its server part has a location without ^~ or =) blocks the host
+ * wherever it is used.
  */
 export function SnippetsStatus({ status }: { status?: NginxSnippetStatus | null }) {
-	const blocked = status?.blocked || [];
+	const refused = status?.refused || [];
+	const blocked = (status?.blocked || []).filter((name) => !refused.includes(name));
 	const unplaced = status?.unplaced || [];
 	const elsewhere = (status?.missing || []).filter((name) => !blocked.includes(name));
-	if (!blocked.length && !elsewhere.length && !unplaced.length) return null;
+	if (!blocked.length && !elsewhere.length && !unplaced.length && !refused.length) return null;
 	return (
 		<div className="small mb-3" data-testid="snippets-status">
+			{refused.length ? (
+				<div className="text-danger" data-testid="snippets-refused">
+					<T id="snippets.refused" data={{ names: formatValueList(refused) }} />
+				</div>
+			) : null}
 			{blocked.length ? (
 				<div className="text-danger" data-testid="snippets-blocked">
 					<T id="snippets.blocked" data={{ names: formatValueList(blocked) }} />

@@ -1286,6 +1286,9 @@
 	"snippets.part.forbidden-directive": {
 		"defaultMessage": "ela grava em ou inclui arquivos gerenciados pelo NPM"
 	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "uma location nela precisa do modificador ^~ ou = (ou de um nome, @…): sem ele uma location regex do host pode capturar as requisições dela, por exemplo a subrequisição do auth_request. Escreva location ^~ /caminho"
+	},
 	"snippets.part.too-long": {
 		"defaultMessage": "ela tem mais de 64 KiB"
 	},
@@ -1298,11 +1301,14 @@
 	"snippets.readonly": {
 		"defaultMessage": "Trechos (definidos por um administrador): {names}"
 	},
+	"snippets.refused": {
+		"defaultMessage": "Toda requisição a este host recebe 503: a parte do servidor do trecho {names} define uma location sem ^~ ou = (salva antes de isso ser recusado), que uma location regex do host poderia capturar. Altere-a para location ^~ /caminho ou location = /caminho na página de trechos."
+	},
 	"snippets.server-config": {
 		"defaultMessage": "Parte do servidor"
 	},
 	"snippets.server-config.hint": {
-		"defaultMessage": "Incluída no nível de servidor de cada host que usa o trecho, no próprio host ou em um de seus locais personalizados. Por exemplo, a location interna para onde vai um auth_request."
+		"defaultMessage": "Incluída no nível de servidor de cada host que usa o trecho, no próprio host ou em um de seus locais personalizados. Por exemplo, a location interna para onde vai um auth_request: escreva-a como location ^~ /caminho ou location = /caminho, para que nenhuma location regex do host possa capturar as requisições dela."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "O nginx aceita o trecho (verificado em um host de teste{count, plural, =0 {} =1 { e no host que o usa} other { e nos # hosts que o usam}})."

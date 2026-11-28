@@ -1,5 +1,6 @@
 import _ from "lodash";
 import errs from "../lib/error.js";
+import { createIncludeReader } from "../lib/nginx-includes.js";
 import { checkSnippetPart, isValidSnippetName, normaliseSnippetList, PARTS } from "../lib/nginx-snippets.js";
 import utils from "../lib/utils.js";
 import nginxSnippetModel from "../models/nginx_snippet.js";
@@ -66,6 +67,9 @@ const withUsage = (row, usage) => {
 };
 
 /**
+ * A server part's locations must be `^~`, `=` or named ones, also in the files it includes (see
+ * checkServerPartLocations() in lib/nginx-snippets.js).
+ *
  * @param   {Object} data  name, server_config, location_config
  * @throws  {ValidationError}
  */
@@ -77,16 +81,18 @@ const assertSnippetValid = (data) => {
 		err.message_i18n = "snippets.invalid-name";
 		throw err;
 	}
+	const includes = createIncludeReader();
 	for (const part of PARTS) {
 		const text = data[`${part}_config`];
 		if (typeof text !== "string") {
 			continue;
 		}
-		const problem = checkSnippetPart(text);
+		const problem = checkSnippetPart(text, part, includes);
 		if (problem) {
 			const err = new errs.ValidationError(`${PART_LABELS[part]}: ${problem.reason}.`);
-			// the UI words it from the part and the code (too_long, unbalanced_braces, forbidden_directive)
-			err.details = { kind: "snippet_part", part, code: problem.code, detail: problem.reason };
+			// the UI words it from the part and the code (too_long, unbalanced_braces, forbidden_directive,
+			// location_modifier with the location line as detail)
+			err.details = { kind: "snippet_part", part, code: problem.code, detail: problem.detail ?? problem.reason };
 			throw err;
 		}
 	}

@@ -33,7 +33,7 @@ const rows = [
 		owner_user_id: 1,
 		name: "authelia",
 		description: "SSO through Authelia",
-		server_config: "location /internal/authelia/authz { internal; }",
+		server_config: "location ^~ /internal/authelia/authz { internal; }",
 		location_config: "auth_request /internal/authelia/authz;",
 		meta: {},
 		used_by: 1,
@@ -200,6 +200,26 @@ describe("Snippet modal", () => {
 		fireEvent.change(name, { target: { value: "authelia" } });
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		expect(await screen.findByText("Server part: its curly braces are not balanced")).toBeInTheDocument();
+
+		// a location without ^~ or =: the hint and the location line as the server read it
+		saveAnswer = {
+			status: 400,
+			body: {
+				error: {
+					code: 400,
+					message: "Server part: location /internal/authelia/authz: ...",
+					details: {
+						kind: "snippet_part",
+						part: "server",
+						code: "location_modifier",
+						detail: "location /internal/authelia/authz",
+					},
+				},
+			},
+		};
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(await screen.findByText(/^Server part: a location in it needs the modifier \^~ or =/)).toBeInTheDocument();
+		expect(screen.getByText("location /internal/authelia/authz")).toBeInTheDocument();
 
 		saveAnswer = {
 			status: 400,

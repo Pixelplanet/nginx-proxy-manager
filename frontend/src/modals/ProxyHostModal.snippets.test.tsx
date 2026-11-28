@@ -254,6 +254,22 @@ describe("snippets on the proxy host form", () => {
 		expect(status).toHaveTextContent("Custom locations that use ghost are not served (503)");
 	});
 
+	it("names a snippet whose server part has a location without ^~ or = (saved before that was refused)", async () => {
+		currentHost = {
+			...host,
+			snippets: ["legacy"],
+			meta: {
+				nginx_snippets: { applied: [], missing: [], unplaced: [], refused: ["legacy"], blocked: ["legacy"] },
+			},
+		} as any;
+		await open();
+		expect(screen.getByTestId("snippets-refused")).toHaveTextContent(
+			"Every request to this host gets a 503: the server part of the snippet legacy defines a location without ^~ or =",
+		);
+		// not repeated as missing
+		expect(screen.queryByTestId("snippets-blocked")).toBeNull();
+	});
+
 	it("offers admins a select on each custom location", async () => {
 		currentHost = {
 			...host,

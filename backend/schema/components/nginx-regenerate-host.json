@@ -34,7 +34,7 @@
 		},
 		"snippets_blocked": {
 			"type": "array",
-			"description": "Warnings: the host's own snippets that are missing or whose location part can't cover the host (its advanced config defines locations); the host answers every request with 503 until this is resolved (see meta.nginx_snippets.blocked)",
+			"description": "Warnings: the host's own snippets that are missing or whose location part can't cover the host (its advanced config defines locations), and the snippets of the host or its custom locations whose server part defines a location without ^~ or =; the host answers every request with 503 until this is resolved (see meta.nginx_snippets.blocked)",
 			"items": { "type": "string" }
 		},
 		"locations": {

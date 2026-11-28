@@ -1286,6 +1286,9 @@
 	"snippets.part.forbidden-directive": {
 		"defaultMessage": "nó ghi vào hoặc nạp các tệp do NPM quản lý"
 	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "một location trong đó cần bộ chỉ định ^~ hoặc = (hoặc một tên, @…): thiếu nó, một location regex của host có thể bắt các yêu cầu của nó, ví dụ yêu cầu con auth_request. Hãy viết location ^~ /đường-dẫn"
+	},
 	"snippets.part.too-long": {
 		"defaultMessage": "nó dài hơn 64 KiB"
 	},
@@ -1298,11 +1301,14 @@
 	"snippets.readonly": {
 		"defaultMessage": "Đoạn cấu hình (do quản trị viên đặt): {names}"
 	},
+	"snippets.refused": {
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: phần server của đoạn cấu hình {names} định nghĩa một location không có ^~ hoặc = (được lưu trước khi điều này bị từ chối), mà một location regex của host có thể bắt được. Hãy đổi nó thành location ^~ /đường-dẫn hoặc location = /đường-dẫn trên trang Đoạn cấu hình."
+	},
 	"snippets.server-config": {
 		"defaultMessage": "Phần server"
 	},
 	"snippets.server-config.hint": {
-		"defaultMessage": "Được chèn ở cấp server của mọi host dùng đoạn cấu hình, trên chính host hoặc trên một vị trí tùy chỉnh của nó. Ví dụ location nội bộ mà auth_request gọi tới."
+		"defaultMessage": "Được chèn ở cấp server của mọi host dùng đoạn cấu hình, trên chính host hoặc trên một vị trí tùy chỉnh của nó. Ví dụ location nội bộ mà auth_request gọi tới: hãy viết là location ^~ /đường-dẫn hoặc location = /đường-dẫn, để không location regex nào của host có thể bắt các yêu cầu của nó."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx chấp nhận đoạn cấu hình (đã kiểm tra trong một host thử{count, plural, =0 {} other { và trong # host đang dùng nó}})."

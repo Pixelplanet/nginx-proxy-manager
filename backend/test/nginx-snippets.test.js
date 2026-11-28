@@ -8,22 +8,25 @@ import {
 	checkLabelAdvancedConfig,
 	checkLocationSnippetChange,
 	checkServerLocationShadowing,
+	checkServerPartLocations,
 	checkSnippetPart,
 	expandHostSnippets,
 	isValidSnippetName,
 	LABEL_DIRECTIVES,
 	locationKey,
+	locationKind,
 	normaliseSnippetList,
 	sameSnippetList,
 	serverPartLocations,
 	snippetNamesOfHost,
 	splitLabelSnippets,
 } from "../lib/nginx-snippets.js";
+import { createIncludeReader } from "../lib/nginx-includes.js";
 import { applyLabelPolicy } from "../lib/upstream/candidates.js";
 import { containersToCandidates, parseNpmLabels } from "../lib/upstream/docker.js";
 
 const SERVER =
-	"location /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}";
+	"location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}";
 const LOCATION = "auth_request /internal/authelia/authz;\nerror_page 401 =302 https://auth.example.com/;";
 const snippets = new Map([
 	["authelia", { name: "authelia", server_config: SERVER, location_config: LOCATION }],
@@ -80,6 +83,103 @@ describe("checks before a snippet is saved", () => {
 		// 30000 characters, 90000 bytes: more than a MySQL TEXT column holds
 		assert.equal(checkSnippetPart(`# ${"€".repeat(30000)}`).code, "too_long");
 		assert.equal(checkSnippetPart(`# ${"€".repeat(21000)}`), null);
+	});
+});
+
+describe("locations of a server part", () => {
+	const refused = (text, includes) => checkSnippetPart(text, "server", includes);
+
+	it("reads a location's modifier as nginx does", () => {
+		for (const [args, kind] of [
+			[["/x"], "prefix"],
+			[['"/x y"'], "prefix"],
+			[["^~", "/x"], "noregex"],
+			[["^~/x"], "noregex"],
+			[["=", "/x"], "exact"],
+			[["=/x"], "exact"],
+			[["~", "^/x"], "regex"],
+			[["~*", "\\.js$"], "regex"],
+			[["~^/x"], "regex"],
+			[["~*\\.js$"], "regex"],
+			[["@named"], "named"],
+			[["^", "/x"], "invalid"],
+			[[], "invalid"],
+			[["=", "/x", "y"], "invalid"],
+		]) {
+			assert.equal(locationKind(args), kind, args.join(" "));
+		}
+	});
+
+	it("refuses plain prefix and regex locations: a regex location of the host could catch their requests", () => {
+		const plain = refused("location /internal/authelia/authz {\n  internal;\n  proxy_pass http://a:9091;\n}");
+		assert.equal(plain.code, "location_modifier");
+		assert.equal(plain.detail, "location /internal/authelia/authz");
+		assert.match(plain.reason, /\^~ or =/);
+		for (const [text, detail] of [
+			["location ~ ^/internal/ { internal; }", "location ~ ^/internal/"],
+			["location ~*\\.js$ { internal; }", "location ~*\\.js$"],
+			['location "~" "^/x" { }', "location ~ ^/x"],
+			['location "/x" { }', "location /x"],
+			["client_max_body_size 1m;\nlocation = /ok { }\nlocation /bad { }", "location /bad"],
+		]) {
+			const problem = refused(text);
+			assert.equal(problem?.code, "location_modifier", text);
+			assert.equal(problem.detail, detail, text);
+		}
+	});
+
+	it("accepts ^~, = and named locations, and leaves location parts alone", () => {
+		for (const text of [
+			SERVER,
+			"location ^~/internal { internal; }",
+			"location = /internal/auth { internal; }",
+			"location =/internal/auth { internal; }",
+			'location "^~" /x { }',
+			"location @goauthentik_proxy_signin { return 302 /x; }",
+			"client_max_body_size 1m; # location /x { }",
+			"add_header X-Location location;",
+			"",
+		]) {
+			assert.equal(refused(text), null, text);
+		}
+		assert.equal(checkSnippetPart("location /x { }", "location"), null);
+		assert.equal(checkSnippetPart("location /x { }"), null);
+	});
+
+	it("checks the server-level locations only: those nested in a ^~ location are covered by it", () => {
+		assert.equal(
+			refused("location ^~ /internal {\n  location /internal/authz { internal; }\n  location ~ x$ { }\n}"),
+			null,
+		);
+		assert.equal(
+			refused("location /internal {\n  location ^~ /internal/authz { internal; }\n}").detail,
+			"location /internal",
+		);
+	});
+
+	it("checks the locations of the files the part includes (server level as well)", () => {
+		const files = {
+			"/data/nginx/custom/sso.conf": "location /internal/sso { internal; }\n",
+			"/data/nginx/custom/ok.conf":
+				"location ^~ /internal/ok { internal; }\ninclude /data/nginx/custom/deep.conf;",
+			"/data/nginx/custom/deep.conf": "location ~ ^/deep { }",
+		};
+		const includes = createIncludeReader({
+			readFile: (file) => {
+				if (!(file in files)) {
+					throw Object.assign(new Error("missing"), { code: "ENOENT" });
+				}
+				return files[file];
+			},
+		});
+		const one = refused("include /data/nginx/custom/sso.conf;", includes);
+		assert.equal(one.code, "location_modifier");
+		assert.equal(one.detail, "location /internal/sso");
+		assert.match(one.reason, /in \/data\/nginx\/custom\/sso\.conf/);
+		assert.equal(refused("include /data/nginx/custom/ok.conf;", includes).detail, "location ~ ^/deep");
+		// without a reader (or when the file can't be read: nginx -t fails) included files aren't checked
+		assert.equal(refused("include /data/nginx/custom/sso.conf;"), null);
+		assert.equal(checkServerPartLocations("include /data/nginx/custom/none.conf;", includes), null);
 	});
 });
 
@@ -291,7 +391,7 @@ describe("locations of the snippets' server parts", () => {
 	it("reads the top-level locations of a server part", () => {
 		assert.deepEqual(
 			authelia.map((p) => p.normalised),
-			["/internal/authelia/authz"],
+			["^~ /internal/authelia/authz"],
 		);
 		assert.deepEqual(
 			authentik.map((p) => p.normalised),
@@ -355,6 +455,7 @@ describe("expandHostSnippets", () => {
 			applied: ["authelia", "headers"],
 			missing: [],
 			unplaced: [],
+			refused: [],
 			blocked: [],
 		});
 		assert.equal(host.npm_snippets_blocked, false);
@@ -442,6 +543,7 @@ describe("expandHostSnippets", () => {
 			applied: ["headers"],
 			missing: ["ghost", "gone"],
 			unplaced: [],
+			refused: [],
 			blocked: ["ghost"],
 		});
 		assert.equal(host.npm_snippets_blocked, true);
@@ -475,6 +577,74 @@ describe("expandHostSnippets", () => {
 		);
 		assert.equal(host.locations[1].npm_missing_snippets, undefined);
 		assert.equal(host.locations[2].npm_missing_snippets, undefined);
+	});
+
+	it("blocks every host that uses a snippet whose server part has a plain prefix location (saved before it was refused)", () => {
+		const legacy = new Map([
+			...snippets,
+			[
+				"legacy",
+				{
+					name: "legacy",
+					server_config: "location /internal/legacy { internal; proxy_pass http://a:9091; }",
+					location_config: "auth_request /internal/legacy;",
+				},
+			],
+		]);
+		const onHost = expandHostSnippets(
+			{ advanced_config: "", snippets: ["legacy", "headers"], locations: [] },
+			legacy,
+		);
+		assert.deepEqual(onHost.npm_snippets, {
+			applied: ["headers"],
+			missing: [],
+			unplaced: [],
+			refused: ["legacy"],
+			blocked: ["legacy"],
+		});
+		assert.equal(onHost.npm_snippets_blocked, true);
+		// none of its files are included
+		assert.equal(onHost.advanced_config, "");
+		assert.equal(onHost.npm_snippets_location, inc("headers", "location"));
+
+		// on a custom location it blocks the whole host too (its server part would be at server level)
+		const onLocation = expandHostSnippets(
+			{
+				advanced_config: "",
+				snippets: [],
+				locations: [{ path: "/admin", snippets: ["legacy"] }, { path: "/b" }],
+			},
+			legacy,
+		);
+		assert.deepEqual(onLocation.npm_snippets.refused, ["legacy"]);
+		assert.deepEqual(onLocation.npm_snippets.blocked, ["legacy"]);
+		assert.deepEqual(onLocation.npm_snippets.missing, []);
+		assert.equal(onLocation.npm_snippets_blocked, true);
+		assert.equal(onLocation.advanced_config, "");
+		assert.equal(onLocation.locations[0].advanced_config, undefined);
+		assert.equal(onLocation.locations[0].npm_missing_snippets, undefined);
+
+		// a switched off location doesn't use it
+		const off = expandHostSnippets(
+			{
+				advanced_config: "",
+				snippets: [],
+				locations: [{ path: "/admin", enabled: false, snippets: ["legacy"] }],
+			},
+			legacy,
+		);
+		assert.equal(off.npm_snippets_blocked, false);
+		assert.deepEqual(off.npm_snippets.refused, []);
+
+		// a regex location in a server part, and a plain one in a file it includes
+		const regex = new Map([["re", { name: "re", server_config: "location ~ ^/internal/ { internal; }" }]]);
+		assert.deepEqual(expandHostSnippets({ snippets: ["re"] }, regex).npm_snippets.blocked, ["re"]);
+		const viaInclude = new Map([["inc", { name: "inc", server_config: "include /data/nginx/custom/x.conf;" }]]);
+		const includes = createIncludeReader({ readFile: () => "location /internal/x { internal; }" });
+		assert.deepEqual(expandHostSnippets({ snippets: ["inc"] }, viaInclude, { includes }).npm_snippets.refused, [
+			"inc",
+		]);
+		assert.deepEqual(expandHostSnippets({ snippets: ["inc"] }, viaInclude).npm_snippets.refused, []);
 	});
 
 	it("doesn't change the row it was given", () => {

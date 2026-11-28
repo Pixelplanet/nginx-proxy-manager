@@ -169,7 +169,8 @@ describe("summarise", () => {
 				host_type: "proxy_host",
 				id: 4,
 				name: "sso.example.com",
-				message: "Not served (503): the snippet authelia is missing or its location part can't cover the host",
+				message:
+					"Not served (503): the snippet authelia is missing, its location part can't cover the host or its server part has a location without ^~ or =",
 				locations: [],
 				snippets_blocked: ["authelia"],
 			},

@@ -1274,6 +1274,9 @@
 	"snippets.part.forbidden-directive": {
 		"defaultMessage": "sie schreibt in Dateien, die NPM verwaltet, oder bindet sie ein"
 	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "eine Location darin braucht den Modifikator ^~ oder = (oder einen Namen, @…): ohne ihn kann eine Regex-Location des Hosts ihre Anfragen abfangen, z. B. die auth_request-Unteranfrage. Schreibe location ^~ /pfad"
+	},
 	"snippets.part.too-long": {
 		"defaultMessage": "er ist länger als 64 KiB"
 	},
@@ -1286,11 +1289,14 @@
 	"snippets.readonly": {
 		"defaultMessage": "Snippets (von einem Admin gesetzt): {names}"
 	},
+	"snippets.refused": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: der Server-Teil des Snippets {names} definiert eine Location ohne ^~ oder = (gespeichert, bevor das abgelehnt wurde), die eine Regex-Location des Hosts abfangen könnte. Ändere sie auf der Snippets-Seite in location ^~ /pfad oder location = /pfad."
+	},
 	"snippets.server-config": {
 		"defaultMessage": "Server-Teil"
 	},
 	"snippets.server-config.hint": {
-		"defaultMessage": "Wird auf Server-Ebene jedes Hosts eingebunden, der das Snippet verwendet, am Host oder an einem seiner Custom Locations. Zum Beispiel die interne Location, an die ein auth_request geht."
+		"defaultMessage": "Wird auf Server-Ebene jedes Hosts eingebunden, der das Snippet verwendet, am Host oder an einem seiner Custom Locations. Zum Beispiel die interne Location, an die ein auth_request geht: schreibe sie als location ^~ /pfad oder location = /pfad, damit keine Regex-Location des Hosts ihre Anfragen abfangen kann."
 	},
 	"snippets.test-ok": {
 		"defaultMessage": "nginx akzeptiert das Snippet (geprüft in einem Test-Host{count, plural, =0 {} =1 { und in dem Host, der es verwendet} other { und in den # Hosts, die es verwenden}})."

@@ -180,6 +180,53 @@ describe('Nginx snippets', () => {
 		});
 	});
 
+	it('Should refuse a server part location that a regex location could catch', () => {
+		const plain = 'location /internal/cy-plain {\n  internal;\n  return 204;\n}';
+		const expectRefused = (data, detail) => {
+			expect(data.error.code).to.equal(400);
+			expect(data.error.details).to.deep.equal({
+				kind:   'snippet_part',
+				part:   'server',
+				code:   'location_modifier',
+				detail: detail,
+			});
+		};
+		createSnippet({ name: 'cy-plain', server_config: plain }).then((data) => {
+			expectRefused(data, 'location /internal/cy-plain');
+		});
+		createSnippet({ name: 'cy-plain', server_config: 'location ~ ^/internal/ { internal; }' }).then((data) => {
+			expectRefused(data, 'location ~ ^/internal/');
+		});
+		cy.task('backendApiPost', {
+			token:         token,
+			path:          '/api/nginx/snippets/test',
+			data:          { name: 'cy-plain', server_config: plain },
+			returnOnError: true,
+		}).then((data) => {
+			expectRefused(data, 'location /internal/cy-plain');
+		});
+		cy.task('backendApiGet', { token: token, path: '/api/nginx/snippets' }).then((rows) => {
+			expect(rows.map((r) => r.name)).not.to.include('cy-plain');
+			const row = rows.find((r) => r.name === 'cy-headers');
+			cy.task('backendApiPut', {
+				token:         token,
+				path:          `/api/nginx/snippets/${row.id}`,
+				data:          { server_config: plain },
+				returnOnError: true,
+			}).then((data) => {
+				expectRefused(data, 'location /internal/cy-plain');
+			});
+		});
+		// ^~, = and named locations are fine
+		createSnippet({
+			name:          'cy-pinned',
+			server_config: 'location ^~ /internal/cy-a { internal; return 204; }\nlocation = /internal/cy-b { internal; return 204; }\nlocation @cy_named { return 204; }',
+		}).then((data) => {
+			cy.validateSwaggerSchema('post', 201, '/nginx/snippets', data);
+			cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${data.id}` });
+		});
+	});
+
 	it('Should test a snippet without saving it', () => {
 		cy.task('backendApiPost', {
 			token: token,
@@ -369,7 +416,7 @@ describe('Nginx snippets', () => {
 				name:          'cy-sso',
 				description:   'Authelia style SSO',
 				server_config: [
-					'location /internal/authelia/authz {',
+					'location ^~ /internal/authelia/authz {',
 					'  internal;',
 					'  proxy_pass http://sso-auth:9091/api/authz/auth-request;',
 					'  proxy_pass_request_body off;',
