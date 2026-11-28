@@ -305,7 +305,7 @@ describe('Docker label suggestions', () => {
 			for (const item of withSuggestion(data)) {
 				expect(item.suggestion.snippets).to.be.an('array');
 				expect(item.suggestion.snippets_admin_only).to.equal(false);
-				expect(item.suggestion.advanced_config_status).to.be.oneOf([null, 'ok', 'disabled', 'too_long', 'lua', 'include', 'forbidden_directive', 'unbalanced_braces']);
+				expect(item.suggestion.advanced_config_status).to.be.oneOf([null, 'ok', 'disabled', 'too_long', 'unbalanced_braces', 'invalid', 'not_allowed']);
 			}
 			if (data.providers.docker.status !== 'ok' || !sso || !lua) {
 				cy.log('Docker discovery with the snippet label fixture is not running, skipping');
@@ -318,10 +318,13 @@ describe('Docker label suggestions', () => {
 			const enabled = sso.suggestion.advanced_config_status === 'ok';
 			if (enabled) {
 				expect(sso.suggestion.advanced_config).to.equal('client_max_body_size 5m;');
-				expect(lua.suggestion.advanced_config_status).to.equal('lua');
+				// only an allowlist of flat statements: the first refused directive is named
+				expect(lua.suggestion.advanced_config_status).to.equal('not_allowed');
+				expect(lua.suggestion.advanced_config_directive).to.equal('access_by_lua_block');
 			} else {
 				expect(sso.suggestion.advanced_config_status).to.equal('disabled');
 				expect(lua.suggestion.advanced_config_status).to.equal('disabled');
+				expect(lua.suggestion.advanced_config_directive).to.equal(null);
 			}
 			expect(sso.suggestion.advanced_config === null).to.equal(!enabled);
 			expect(lua.suggestion.advanced_config).to.equal(null);

@@ -157,6 +157,7 @@ const container = (name: string, suggestion: Record<string, unknown> = {}) => ({
 		snippets_admin_only: false,
 		advanced_config: null,
 		advanced_config_status: null,
+		advanced_config_directive: null,
 		existing_host_id: null,
 		existing_host_type: null,
 		...suggestion,
@@ -328,10 +329,14 @@ describe("npm.snippets and npm.advanced_config labels", () => {
 	});
 
 	it("say why npm.advanced_config was not used", async () => {
-		candidateItems = [container("wiki", { advanced_config_status: "lua" })];
+		candidateItems = [
+			container("wiki", { advanced_config_status: "not_allowed", advanced_config_directive: "location" }),
+		];
 		await open("new");
 		await pick("wiki");
-		expect(screen.getByTestId("advanced-config-ignored")).toHaveTextContent("Lua is not allowed in a label");
+		expect(screen.getByTestId("advanced-config-ignored")).toHaveTextContent(
+			"location is not on the list of directives a label may use",
+		);
 	});
 
 	it("fill a ready-made location of an npm.path container with its snippets and config", async () => {

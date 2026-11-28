@@ -368,14 +368,11 @@
 	"docker-labels.advanced-config.disabled": {
 		"defaultMessage": "the server doesn't allow it (NPM_LABEL_ADVANCED_CONFIG is off)"
 	},
-	"docker-labels.advanced-config.forbidden-directive": {
-		"defaultMessage": "it writes to or includes files that NPM manages"
+	"docker-labels.advanced-config.invalid": {
+		"defaultMessage": "nginx would not read it"
 	},
-	"docker-labels.advanced-config.include": {
-		"defaultMessage": "include is not allowed in a label"
-	},
-	"docker-labels.advanced-config.lua": {
-		"defaultMessage": "Lua is not allowed in a label"
+	"docker-labels.advanced-config.not-allowed": {
+		"defaultMessage": "{directive} is not on the list of directives a label may use (headers, timeouts, body size, buffering, proxy_redirect, cookies, sub_filter, gzip, expires); anything else goes in a snippet"
 	},
 	"docker-labels.advanced-config.too-long": {
 		"defaultMessage": "it is longer than 16 KiB"

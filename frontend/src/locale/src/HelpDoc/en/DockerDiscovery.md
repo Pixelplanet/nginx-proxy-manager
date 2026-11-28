@@ -82,7 +82,10 @@ labels:
   custom location), separated by commas or spaces. Admins only: the snippets must exist in NPM
 - `npm.advanced_config`: nginx config for the host's (or location's) advanced configuration.
   Only used when the server sets `NPM_LABEL_ADVANCED_CONFIG=true` (off by default), only for
-  admins, at most 16 KiB, without Lua or `include`
+  admins, at most 16 KiB, and only plain statements of a short list of directives: headers
+  (`proxy_set_header`, `add_header`, `more_set_headers`, ...), timeouts, `client_max_body_size`, buffering,
+  `proxy_redirect`, cookies, `sub_filter`, `gzip` and `expires`. No blocks (`location`, `if`), no files or
+  paths, no `proxy_pass` or `auth_request`: SSO and anything else go in a snippet
 
 Switches take `true` or `false`. Docker reads labels when a container is created, so
 recreate the container after changing them, then refresh the suggestions.

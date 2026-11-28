@@ -61,7 +61,15 @@ describe("labelExtrasFill", () => {
 	});
 
 	it("never fills an advanced config the server didn't offer", () => {
-		expect(labelAdvancedConfig(suggestion({ advancedConfigStatus: "lua", advancedConfig: "x" }))).toBe("");
+		expect(
+			labelAdvancedConfig(
+				suggestion({
+					advancedConfigStatus: "not_allowed",
+					advancedConfigDirective: "location",
+					advancedConfig: "x",
+				}),
+			),
+		).toBe("");
 		expect(labelExtrasFill(suggestion({ advancedConfigStatus: "disabled", advancedConfig: null }), {})).toEqual({
 			snippets: ["authelia"],
 		});
@@ -90,7 +98,9 @@ describe("locations from npm.path containers", () => {
 			snippets: ["authelia"],
 			advancedConfig: "client_max_body_size 1g;",
 		});
-		const plain = locationFromCandidate(candidate({ snippets: [], advancedConfig: null, advancedConfigStatus: null }));
+		const plain = locationFromCandidate(
+			candidate({ snippets: [], advancedConfig: null, advancedConfigStatus: null }),
+		);
 		expect(plain).not.toHaveProperty("snippets");
 		expect(plain.advancedConfig).toBe("");
 	});

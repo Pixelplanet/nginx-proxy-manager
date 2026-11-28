@@ -8,6 +8,7 @@ import {
 	checkSnippetPart,
 	expandHostSnippets,
 	isValidSnippetName,
+	LABEL_DIRECTIVES,
 	normaliseSnippetList,
 	sameSnippetList,
 	snippetNamesOfHost,
@@ -64,38 +65,130 @@ describe("checks before a snippet is saved", () => {
 		assert.equal(checkSnippetPart("}").code, "unbalanced_braces");
 		assert.equal(checkSnippetPart("include /data/nginx/proxy_host/1.conf;").code, "forbidden_directive");
 		assert.equal(checkSnippetPart("access_log /data/nginx/proxy_host/2.conf;").code, "forbidden_directive");
+		assert.equal(checkSnippetPart('"include" /data/nginx/proxy_host/1.conf;').code, "forbidden_directive");
 		assert.equal(checkSnippetPart("#".repeat(70000)).code, "too_long");
 	});
 });
 
 describe("npm.advanced_config label checks", () => {
-	it("offers plain config", () => {
+	const refused = (text) => checkLabelAdvancedConfig(text);
+
+	it("offers flat statements of the allowlist", () => {
 		assert.deepEqual(checkLabelAdvancedConfig("client_max_body_size 50m;\nproxy_read_timeout 300s;"), {
 			code: null,
 			reason: null,
+			directive: null,
 		});
+		const all = [
+			"proxy_set_header X-Real-IP $remote_addr;",
+			"proxy_hide_header X-Powered-By;",
+			"proxy_pass_header Server;",
+			'add_header X-Frame-Options "SAMEORIGIN" always;',
+			'more_set_headers "Server: x";',
+			"more_clear_headers X-Powered-By;",
+			'more_set_input_headers "X-A: b";',
+			"more_clear_input_headers X-B;",
+			"client_body_buffer_size 1m;",
+			"proxy_buffering off;",
+			"proxy_request_buffering off;",
+			"proxy_buffer_size 16k;",
+			"proxy_buffers 8 16k;",
+			"proxy_busy_buffers_size 32k;",
+			"proxy_send_timeout 60s;",
+			"proxy_connect_timeout 5s;",
+			"proxy_http_version 1.1;",
+			"proxy_ssl_server_name on;",
+			"proxy_redirect http://app/ /;",
+			"proxy_cookie_path / /app/;",
+			"proxy_cookie_domain app example.com;",
+			"proxy_cookie_flags ~ secure;",
+			"sub_filter 'http://app' 'https://example.com';",
+			"sub_filter_once off;",
+			"sub_filter_types text/css;",
+			"gzip on;",
+			"gzip_types text/plain application/json;",
+			"expires 1h;",
+			"# a comment\n",
+		].join("\n");
+		assert.equal(checkLabelAdvancedConfig(all).code, null);
+		assert.equal(LABEL_DIRECTIVES.size, 30);
 	});
 
-	it("refuses any Lua", () => {
-		for (const text of [
-			"access_by_lua_block { ngx.exit(200) }",
-			"content_by_lua 'ngx.say(1)';",
-			"set_by_lua_file $x /tmp/x.lua;",
-			"location /x { header_filter_by_lua_block { } }",
-			"lua_code_cache off;",
+	it("refuses file read and write primitives (the WebDAV upload into /data/nginx/custom/http.conf)", () => {
+		for (const [text, directive] of [
+			["location /u/ { alias /data/nginx/custom/; dav_methods PUT; }", "location"],
+			["location /x { alias /data/; autoindex on; }", "location"],
+			["location /x { root /; }", "location"],
+			["dav_methods PUT DELETE;", "dav_methods"],
+			["alias /data/;", "alias"],
+			["root /data;", "root"],
+			["client_body_temp_path /data/nginx/custom;", "client_body_temp_path"],
+			["proxy_temp_path /data/nginx/custom;", "proxy_temp_path"],
+			["proxy_store /data/nginx/custom/http.conf;", "proxy_store"],
+			["access_log /data/nginx/custom/http.conf;", "access_log"],
+			["error_log /data/nginx/custom/http.conf;", "error_log"],
+			["autoindex on;", "autoindex"],
+			["try_files /data/keys.json =404;", "try_files"],
 		]) {
-			assert.equal(checkLabelAdvancedConfig(text).code, "lua", text);
+			assert.deepEqual([refused(text).code, refused(text).directive], ["not_allowed", directive], text);
 		}
 	});
 
-	it("refuses include, forbidden file directives, unbalanced braces and more than 16 KiB", () => {
-		assert.equal(checkLabelAdvancedConfig("include /etc/nginx/mime.types;").code, "include");
-		assert.equal(checkLabelAdvancedConfig("location /a { include x.conf; }").code, "include");
-		assert.equal(checkLabelAdvancedConfig("access_log /data/nginx/custom/http.conf;").code, "forbidden_directive");
-		assert.equal(checkLabelAdvancedConfig("location / {").code, "unbalanced_braces");
-		assert.equal(checkLabelAdvancedConfig(`# ${"x".repeat(16 * 1024)}`).code, "too_long");
+	it("refuses other upstreams, subrequests, auth and code", () => {
+		for (const [text, directive] of [
+			["proxy_pass http://127.0.0.1:81;", "proxy_pass"],
+			["proxy_pass http://unix:/var/run/docker.sock:/;", "proxy_pass"],
+			["auth_request /x;", "auth_request"],
+			["mirror /m;", "mirror"],
+			["return 200 x;", "return"],
+			["rewrite ^ /x;", "rewrite"],
+			["set $x 1;", "set"],
+			["error_page 401 =200 /;", "error_page"],
+			["satisfy any;", "satisfy"],
+			["allow all;", "allow"],
+			["auth_basic off;", "auth_basic"],
+			["proxy_ssl_verify on;", "proxy_ssl_verify"],
+			["proxy_ssl_trusted_certificate /data/keys.json;", "proxy_ssl_trusted_certificate"],
+			['perl_set $x "sub { 1 }";', "perl_set"],
+			["js_content main;", "js_content"],
+			["ssi on;", "ssi"],
+			["access_by_lua_block { ngx.exit(200) }", "access_by_lua_block"],
+			['"content_by_lua" "ngx.say(1)";', "content_by_lua"],
+			["set_by_lua_file $x /tmp/x.lua;", "set_by_lua_file"],
+			["lua_code_cache off;", "lua_code_cache"],
+			["include /etc/passwd;", "include"],
+			['"include" /etc/nginx/nginx.conf;', "include"],
+			["'include' /etc/nginx/nginx.conf;", "include"],
+			["incl\\ude /x;", "incl\\ude"],
+			["if ($host) { add_header X 1; }", "if"],
+			["limit_except GET { deny all; }", "limit_except"],
+			["proxy_set_header X 1;\nlocation /a { }", "location"],
+		]) {
+			assert.deepEqual([refused(text).code, refused(text).directive], ["not_allowed", directive], text);
+		}
+		assert.match(refused("location /a { }").reason, /location is not allowed in a label/);
+	});
+
+	it("refuses an allowed name used as a block, quoted names nginx reads differently, and bad syntax", () => {
+		assert.deepEqual(
+			[refused("add_header { x 1; }").code, refused("add_header { x 1; }").directive],
+			["not_allowed", "add_header"],
+		);
+		assert.equal(refused("{ add_header X 1; }").code, "not_allowed");
+		assert.equal(refused("add_header X 1").code, "invalid");
+		assert.equal(refused("gzip;").code, "invalid");
+		// an unterminated quote: never offered
+		assert.notEqual(refused('add_header X "1;').code, null);
+		// quoted, the name is what nginx reads
+		assert.equal(refused('"add_header" X 1;').code, null);
+		assert.equal(refused("Add_Header X 1;").code, "not_allowed");
+	});
+
+	it("refuses unbalanced braces and more than 16 KiB", () => {
+		assert.equal(refused("location / {").code, "unbalanced_braces");
+		assert.equal(refused(`# ${"x".repeat(16 * 1024)}`).code, "too_long");
 		// bytes, not characters
-		assert.equal(checkLabelAdvancedConfig(`# ${"ü".repeat(8200)}`).code, "too_long");
+		assert.equal(refused(`# ${"ü".repeat(8200)}`).code, "too_long");
 	});
 });
 
@@ -251,6 +344,7 @@ describe("npm.snippets and npm.advanced_config labels", () => {
 		assert.deepEqual(parseNpmLabels({ "npm.advanced_config": "client_max_body_size 1g;" }).advanced_config, {
 			status: "disabled",
 			text: null,
+			directive: null,
 		});
 		process.env.NPM_LABEL_ADVANCED_CONFIG = "false";
 		assert.equal(parseNpmLabels({ "npm.advanced_config": "x 1;" }).advanced_config.text, null);
@@ -262,10 +356,12 @@ describe("npm.snippets and npm.advanced_config labels", () => {
 		assert.deepEqual(parseNpmLabels({ "npm.advanced_config": "  client_max_body_size 1g;\r\n" }).advanced_config, {
 			status: "ok",
 			text: "client_max_body_size 1g;",
+			directive: null,
 		});
 		assert.deepEqual(parseNpmLabels({ "npm.advanced_config": "rewrite_by_lua_block { }" }).advanced_config, {
-			status: "lua",
+			status: "not_allowed",
 			text: null,
+			directive: "rewrite_by_lua_block",
 		});
 		assert.equal(parseNpmLabels({ "npm.advanced_config": "x".repeat(17000) }).advanced_config.status, "too_long");
 	});
@@ -309,6 +405,33 @@ describe("npm.snippets and npm.advanced_config labels", () => {
 		assert.equal("label_advanced_config" in user.suggestion, false);
 		// the shared (cached) items are unchanged
 		assert.ok(items[0].suggestion.label_advanced_config);
+	});
+
+	it("names the refused directive for admins only", () => {
+		process.env.NPM_LABEL_ADVANCED_CONFIG = "true";
+		const items = containersToCandidates(
+			[
+				{
+					Id: "b".repeat(64),
+					Names: ["/dav"],
+					Labels: {
+						"npm.domain": "dav.example.com",
+						"npm.advanced_config": "location /u/ { alias /data/nginx/custom/; dav_methods PUT; }",
+					},
+					State: "running",
+					Ports: [{ PrivatePort: 80, Type: "tcp" }],
+					NetworkSettings: { Networks: { npm_default: { IPAddress: "172.18.0.3" } } },
+				},
+			],
+			{ networks: ["npm_default"] },
+		);
+		const [admin] = applyLabelPolicy(items, { isAdmin: true, snippetNames: new Set() });
+		assert.equal(admin.suggestion.advanced_config, null);
+		assert.equal(admin.suggestion.advanced_config_status, "not_allowed");
+		assert.equal(admin.suggestion.advanced_config_directive, "location");
+		const [user] = applyLabelPolicy(items, { isAdmin: false, snippetNames: new Set() });
+		assert.equal(user.suggestion.advanced_config_status, "not_allowed");
+		assert.equal(user.suggestion.advanced_config_directive, null);
 	});
 
 	it("sends only that the label exists while the switch is off", () => {

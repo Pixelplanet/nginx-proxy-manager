@@ -131,37 +131,103 @@ const checkSnippetPart = (text) => {
 };
 
 /**
+ * The only directives the npm.advanced_config label may use, each as a flat statement (`name args;`) at the top
+ * level. The label comes from whoever can start containers, not from an admin, so it is limited to what changes
+ * how the host talks to its own upstream and what it answers, never what nginx reads, writes or runs:
+ *
+ * - request and response headers: proxy_set_header, proxy_hide_header, proxy_pass_header, add_header and the
+ *   headers-more directives (more_set_headers, more_clear_headers, more_set_input_headers,
+ *   more_clear_input_headers). A client can send any request header itself; an auth snippet's own
+ *   proxy_set_header lines stay in place.
+ * - request body and buffering: client_max_body_size, client_body_buffer_size, proxy_buffering,
+ *   proxy_request_buffering, proxy_buffer_size, proxy_buffers, proxy_busy_buffers_size (in memory; the temp file
+ *   paths are not on the list)
+ * - timeouts: proxy_read_timeout, proxy_send_timeout, proxy_connect_timeout
+ * - the connection to the upstream that NPM already proxies to: proxy_http_version, proxy_ssl_server_name
+ *   (proxy_ssl_verify is left out: it needs proxy_ssl_trusted_certificate, a file)
+ * - rewriting what the upstream sends: proxy_redirect, proxy_cookie_path, proxy_cookie_domain, proxy_cookie_flags,
+ *   sub_filter, sub_filter_once, sub_filter_types
+ * - compression and expiry: gzip, gzip_types, expires
+ *
+ * Everything else is refused, in particular blocks (location, if, limit_except, ...), files and paths (include,
+ * alias, root, *_temp_path, proxy_store, access_log, ssl_*), other upstreams and subrequests (proxy_pass,
+ * auth_request, mirror), WebDAV (dav_methods), Lua, perl, njs and ssi. Anything else goes through a snippet,
+ * which an admin writes.
+ */
+const LABEL_DIRECTIVES = new Set([
+	"proxy_set_header",
+	"proxy_hide_header",
+	"proxy_pass_header",
+	"add_header",
+	"more_set_headers",
+	"more_clear_headers",
+	"more_set_input_headers",
+	"more_clear_input_headers",
+	"client_max_body_size",
+	"client_body_buffer_size",
+	"proxy_buffering",
+	"proxy_request_buffering",
+	"proxy_buffer_size",
+	"proxy_buffers",
+	"proxy_busy_buffers_size",
+	"proxy_read_timeout",
+	"proxy_send_timeout",
+	"proxy_connect_timeout",
+	"proxy_http_version",
+	"proxy_ssl_server_name",
+	"proxy_redirect",
+	"proxy_cookie_path",
+	"proxy_cookie_domain",
+	"proxy_cookie_flags",
+	"sub_filter",
+	"sub_filter_once",
+	"sub_filter_types",
+	"gzip",
+	"gzip_types",
+	"expires",
+]);
+
+/**
  * Raw nginx config from a container's npm.advanced_config label, see lib/upstream/docker.js. Unlike a snippet
- * it comes from whoever can start containers, so it is held to more than an admin's own text: no Lua at all
- * (directives with `_by_lua` in the name, `lua_*` directives), no `include` (it would read files on the NPM
- * host), the file directive rules of advanced config, balanced braces and at most MAX_LABEL_CONFIG_BYTES bytes.
+ * it comes from whoever can start containers: only the directives of LABEL_DIRECTIVES, each a flat statement at
+ * the top level, at most MAX_LABEL_CONFIG_BYTES bytes. The text is read with the tokenizer nginx's own reader is
+ * modelled on (lib/nginx-tokenize.js, Lua aware), so a quoted or escaped directive name is seen as nginx sees it.
  *
  * @param   {any} text
- * @returns {{code: String|null, reason: String|null}} code null: the text may be offered for review
+ * @returns {{code: String|null, reason: String|null, directive: String|null}} code null: the text may be offered
+ *          for review. Otherwise too_long, unbalanced_braces, invalid (nginx would reject it) or not_allowed with
+ *          the first directive that isn't allowed (cut to 64 characters).
  */
 const checkLabelAdvancedConfig = (text) => {
 	const value = typeof text === "string" ? text : "";
+	const refuse = (code, reason, directive = null) => ({ code, reason, directive });
 	if (Buffer.byteLength(value, "utf8") > MAX_LABEL_CONFIG_BYTES) {
-		return { code: "too_long", reason: `longer than ${MAX_LABEL_CONFIG_BYTES / 1024} KiB` };
+		return refuse("too_long", `longer than ${MAX_LABEL_CONFIG_BYTES / 1024} KiB`);
 	}
 	if (!bracesBalanced(value)) {
-		return { code: "unbalanced_braces", reason: "its braces { } are not balanced" };
+		return refuse("unbalanced_braces", "its braces { } are not balanced");
 	}
-	const { statements } = scanNginxConfig(value);
-	for (const statement of statements) {
+	const scanned = scanNginxConfig(value);
+	for (const statement of scanned.statements) {
 		const name = `${statement.tokens[0] ?? ""}`;
-		if (statement.lua || /_by_lua/.test(name) || name.startsWith("lua_")) {
-			return { code: "lua", reason: `Lua (${name}) is not allowed in a label` };
+		const shown = name.slice(0, 64);
+		if (!LABEL_DIRECTIVES.has(name)) {
+			return refuse("not_allowed", `${shown || "{"} is not allowed in a label`, shown || "{");
 		}
-		if (name === "include") {
-			return { code: "include", reason: "include is not allowed in a label" };
+		if (statement.end === "eof") {
+			return refuse("invalid", `${shown} doesn't end with ;`);
+		}
+		if (statement.end !== ";" || statement.depth !== 0 || statement.lua) {
+			return refuse("not_allowed", `${shown} is only allowed as a statement (name value;)`, shown);
+		}
+		if (statement.tokens.length < 2) {
+			return refuse("invalid", `${shown} has no value`);
 		}
 	}
-	const forbidden = findForbiddenFileDirective(value);
-	if (forbidden) {
-		return { code: "forbidden_directive", reason: forbidden.reason };
+	if (!scanned.balanced || scanned.unterminated || scanned.errors.length) {
+		return refuse("invalid", "nginx would not read it");
 	}
-	return { code: null, reason: null };
+	return refuse(null, null);
 };
 
 /**
@@ -340,6 +406,7 @@ export {
 	expandHostSnippets,
 	includeLine,
 	isValidSnippetName,
+	LABEL_DIRECTIVES,
 	MAX_LABEL_CONFIG_BYTES,
 	MAX_PART_LENGTH,
 	MAX_SNIPPETS_PER_LIST,

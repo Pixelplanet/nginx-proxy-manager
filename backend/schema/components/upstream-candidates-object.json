@@ -71,6 +71,7 @@
 						"snippets_admin_only": false,
 						"advanced_config": null,
 						"advanced_config_status": null,
+						"advanced_config_directive": null,
 						"existing_host_id": null,
 						"existing_host_type": null
 					}
@@ -174,7 +175,7 @@
 						"type": "object",
 						"description": "Docker containers and their compose service aliases only: proxy host fields from the container's npm.* labels, filled in when the item is picked as forward host (npm.domain, npm.port, npm.scheme, npm.websocket, npm.block_exploits, npm.caching, npm.http2, npm.path, npm.forward_path). domain_names is empty when the container has no valid npm.domain label. existing_host_id/existing_host_type name a host (visible to the user) that already uses one of the domain names: a new proxy host can't use them (the UI doesn't fill them in), the UI offers to open that host instead. A container with location_path (npm.path) is a custom location of the host serving its domain names, not a host of its own: its existing_host_id/existing_host_type are always null, and the UI offers it as a ready-made location on hosts with one of those domains. npm.snippets: snippets lists the label's snippet names that exist (admins only, ignored_snippets the others); for users who aren't admins both are empty and snippets_admin_only is true when the label asks for snippets. npm.advanced_config: the label's nginx config, for admins only, when NPM_LABEL_ADVANCED_CONFIG is on and the text passed the label checks (no Lua, no include, no forbidden file directives, at most 16 KiB); advanced_config_status says why it is missing.",
 						"additionalProperties": false,
-						"required": ["domain_names", "forward_scheme", "forward_host", "forward_port", "allow_websocket_upgrade", "block_exploits", "caching_enabled", "http2_support", "ignored_domains", "location_path", "location_forward_path", "ignored_paths", "snippets", "ignored_snippets", "snippets_admin_only", "advanced_config", "advanced_config_status", "existing_host_id", "existing_host_type"],
+						"required": ["domain_names", "forward_scheme", "forward_host", "forward_port", "allow_websocket_upgrade", "block_exploits", "caching_enabled", "http2_support", "ignored_domains", "location_path", "location_forward_path", "ignored_paths", "snippets", "ignored_snippets", "snippets_admin_only", "advanced_config", "advanced_config_status", "advanced_config_directive", "existing_host_id", "existing_host_type"],
 						"example": {
 							"domain_names": ["grafana.example.com"],
 							"forward_scheme": "http",
@@ -193,6 +194,7 @@
 							"snippets_admin_only": false,
 							"advanced_config": null,
 							"advanced_config_status": null,
+							"advanced_config_directive": null,
 							"existing_host_id": null,
 							"existing_host_type": null
 						},
@@ -305,8 +307,14 @@
 							},
 							"advanced_config_status": {
 								"type": ["string", "null"],
-								"enum": ["ok", "disabled", "admin_only", "too_long", "lua", "include", "forbidden_directive", "unbalanced_braces", null],
-								"description": "null without the label; ok when advanced_config holds it; otherwise why it is not offered",
+								"enum": ["ok", "disabled", "admin_only", "too_long", "unbalanced_braces", "invalid", "not_allowed", null],
+								"description": "null without the label; ok when advanced_config holds it; otherwise why it is not offered (not_allowed: a directive that isn't on the label's allowlist, see advanced_config_directive)",
+								"example": null
+							},
+							"advanced_config_directive": {
+								"type": ["string", "null"],
+								"maxLength": 64,
+								"description": "For advanced_config_status not_allowed (admins only): the first directive of the label that isn't allowed, eg. location",
 								"example": null
 							},
 							"existing_host_id": {

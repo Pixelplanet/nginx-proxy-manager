@@ -368,14 +368,11 @@
 	"docker-labels.advanced-config.disabled": {
 		"defaultMessage": "server ei luba seda (NPM_LABEL_ADVANCED_CONFIG on väljas)"
 	},
-	"docker-labels.advanced-config.forbidden-directive": {
-		"defaultMessage": "see kirjutab NPM-i hallatavatesse failidesse või lisab neid"
+	"docker-labels.advanced-config.invalid": {
+		"defaultMessage": "nginx ei loeks seda"
 	},
-	"docker-labels.advanced-config.include": {
-		"defaultMessage": "include pole sildis lubatud"
-	},
-	"docker-labels.advanced-config.lua": {
-		"defaultMessage": "Lua pole sildis lubatud"
+	"docker-labels.advanced-config.not-allowed": {
+		"defaultMessage": "{directive} ei ole nende direktiivide hulgas, mida silt võib kasutada (päised, ajalõpud, keha suurus, puhverdamine, proxy_redirect, küpsised, sub_filter, gzip, expires); kõik muu käib koodilõiku"
 	},
 	"docker-labels.advanced-config.too-long": {
 		"defaultMessage": "see on pikem kui 16 KiB"

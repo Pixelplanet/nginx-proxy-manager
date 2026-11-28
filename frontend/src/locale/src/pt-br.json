@@ -368,14 +368,11 @@
 	"docker-labels.advanced-config.disabled": {
 		"defaultMessage": "o servidor não permite (NPM_LABEL_ADVANCED_CONFIG está desligado)"
 	},
-	"docker-labels.advanced-config.forbidden-directive": {
-		"defaultMessage": "ele grava em ou inclui arquivos gerenciados pelo NPM"
+	"docker-labels.advanced-config.invalid": {
+		"defaultMessage": "o nginx não o leria"
 	},
-	"docker-labels.advanced-config.include": {
-		"defaultMessage": "include não é permitido em um rótulo"
-	},
-	"docker-labels.advanced-config.lua": {
-		"defaultMessage": "Lua não é permitido em um rótulo"
+	"docker-labels.advanced-config.not-allowed": {
+		"defaultMessage": "{directive} não está na lista de diretivas que um rótulo pode usar (cabeçalhos, tempos limite, tamanho do corpo, buffers, proxy_redirect, cookies, sub_filter, gzip, expires); todo o resto vai em um trecho"
 	},
 	"docker-labels.advanced-config.too-long": {
 		"defaultMessage": "é maior que 16 KiB"

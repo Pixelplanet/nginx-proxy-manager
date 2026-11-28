@@ -368,14 +368,11 @@
 	"docker-labels.advanced-config.disabled": {
 		"defaultMessage": "máy chủ không cho phép (NPM_LABEL_ADVANCED_CONFIG đang tắt)"
 	},
-	"docker-labels.advanced-config.forbidden-directive": {
-		"defaultMessage": "nó ghi vào hoặc chèn các tệp do NPM quản lý"
+	"docker-labels.advanced-config.invalid": {
+		"defaultMessage": "nginx sẽ không đọc được nó"
 	},
-	"docker-labels.advanced-config.include": {
-		"defaultMessage": "không cho phép include trong nhãn"
-	},
-	"docker-labels.advanced-config.lua": {
-		"defaultMessage": "không cho phép Lua trong nhãn"
+	"docker-labels.advanced-config.not-allowed": {
+		"defaultMessage": "{directive} không nằm trong danh sách chỉ thị mà nhãn được dùng (header, thời gian chờ, kích thước body, bộ đệm, proxy_redirect, cookie, sub_filter, gzip, expires); mọi thứ khác hãy đặt vào một đoạn cấu hình"
 	},
 	"docker-labels.advanced-config.too-long": {
 		"defaultMessage": "dài hơn 16 KiB"

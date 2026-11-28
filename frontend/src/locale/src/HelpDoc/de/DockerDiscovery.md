@@ -86,7 +86,11 @@ labels:
   Snippets müssen in NPM angelegt sein
 - `npm.advanced_config`: nginx-Konfiguration für die erweiterte Konfiguration des Hosts (oder
   des Pfads). Nur wenn der Server `NPM_LABEL_ADVANCED_CONFIG=true` setzt (standardmäßig aus),
-  nur für Admins, höchstens 16 KiB, ohne Lua und ohne `include`
+  nur für Admins, höchstens 16 KiB und nur einfache Anweisungen aus einer kurzen Liste von
+  Direktiven: Header (`proxy_set_header`, `add_header`, `more_set_headers`, ...), Timeouts,
+  `client_max_body_size`, Puffer, `proxy_redirect`, Cookies, `sub_filter`, `gzip` und `expires`.
+  Keine Blöcke (`location`, `if`), keine Dateien oder Pfade, kein `proxy_pass` oder `auth_request`:
+  SSO und alles andere gehört in ein Snippet
 
 Schalter nehmen `true` oder `false`. Docker liest Labels beim Erstellen eines Containers,
 also den Container nach einer Änderung neu erstellen und dann die Vorschläge aktualisieren.

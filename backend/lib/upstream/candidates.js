@@ -241,8 +241,9 @@ const markExistingHosts = (items, hosts = {}) => {
  *   snippets_admin_only says that the label asks for some.
  * - advanced_config: the label's text, for admins only and only when it passed the checks of
  *   parseLabelAdvancedConfig() (docker.js). advanced_config_status says why it is missing: disabled
- *   (NPM_LABEL_ADVANCED_CONFIG is off), admin_only, too_long, lua, include, forbidden_directive,
- *   unbalanced_braces; null without the label.
+ *   (NPM_LABEL_ADVANCED_CONFIG is off), admin_only, too_long, unbalanced_braces, invalid, not_allowed (with
+ *   the first directive that isn't on the label's allowlist in advanced_config_directive, admins only); null
+ *   without the label.
  *
  * @param   {Array<object>} items
  * @param   {object}        ctx
@@ -271,6 +272,7 @@ const applyLabelPolicy = (items, { isAdmin, snippetNames }) =>
 				snippets_admin_only: !isAdmin && requested.length + invalid.length > 0,
 				advanced_config: status === "ok" ? labelConfig.text : null,
 				advanced_config_status: status,
+				advanced_config_directive: isAdmin && status === "not_allowed" ? labelConfig.directive || null : null,
 			},
 		};
 	});

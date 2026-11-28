@@ -415,8 +415,9 @@ const parseLabelLocation = (l) => {
  * internal/upstream.js shows it to admins only, see applyLabelPolicy() in candidates.js.
  *
  * @param   {object} l  the container's labels
- * @returns {{status: string, text: string|null}|null} null without the label. status: ok, disabled, or why it is
- *          refused (too_long, lua, include, forbidden_directive, unbalanced_braces)
+ * @returns {{status: string, text: string|null, directive: string|null}|null} null without the label. status: ok,
+ *          disabled, or why it is refused (too_long, unbalanced_braces, invalid, not_allowed); directive: for
+ *          not_allowed the first directive that isn't on the label's allowlist
  */
 const parseLabelAdvancedConfig = (l) => {
 	const raw = l["npm.advanced_config"];
@@ -424,15 +425,17 @@ const parseLabelAdvancedConfig = (l) => {
 		return null;
 	}
 	if (!isLabelAdvancedConfigEnabled()) {
-		return { status: "disabled", text: null };
+		return { status: "disabled", text: null, directive: null };
 	}
 	// longer than any accepted value: not scanned at all
 	if (raw.length > MAX_LABEL_CONFIG_BYTES) {
-		return { status: "too_long", text: null };
+		return { status: "too_long", text: null, directive: null };
 	}
 	const text = raw.replace(/\r\n?/g, "\n").trim();
 	const check = checkLabelAdvancedConfig(text);
-	return check.code ? { status: check.code, text: null } : { status: "ok", text };
+	return check.code
+		? { status: check.code, text: null, directive: check.directive }
+		: { status: "ok", text, directive: null };
 };
 
 /**

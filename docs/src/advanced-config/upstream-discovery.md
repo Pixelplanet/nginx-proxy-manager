@@ -82,7 +82,7 @@ host field of a proxy host, they fill in the rest of the form:
 | `npm.path` | `npm.path=/api/` | The custom location path the container expects to be served under, on the host for its `npm.domain` (see [Frontend and API on one domain](#frontend-and-api-on-one-domain)) |
 | `npm.forward_path` | `npm.forward_path=/` | With `npm.path`: the path sent to the container. `/` strips the location path (`/api/users` arrives as `/users`); left out, the request path is passed on unchanged |
 | `npm.snippets` | `npm.snippets=authelia` | [Nginx snippets](/advanced-config/snippets) for the host (or, with `npm.path`, its custom location), comma and/or space separated. They must exist in NPM; administrators only (see [Snippets and advanced configuration](#snippets-and-advanced-configuration)) |
-| `npm.advanced_config` | `npm.advanced_config=client_max_body_size 50m;` | Advanced configuration for the host (or, with `npm.path`, its custom location). Off unless the server sets `NPM_LABEL_ADVANCED_CONFIG=true`; administrators only |
+| `npm.advanced_config` | `npm.advanced_config=client_max_body_size 50m;` | Advanced configuration for the host (or, with `npm.path`, its custom location), limited to an [allowlist](#snippets-and-advanced-configuration) of directives (headers, timeouts, body size, ...). Off unless the server sets `NPM_LABEL_ADVANCED_CONFIG=true`; administrators only |
 
 `npm.hide` needs Docker discovery: DNS discovery can't read labels, so it leaves out the names and
 addresses Docker discovery reports as hidden. With DNS discovery alone, or while Docker discovery
@@ -160,10 +160,28 @@ configuration themselves.
   on the NPM container, administrators get the label's text when they pick the container, and it fills in
   the host's advanced configuration (or the custom location's, with `npm.path`) only when that is still
   empty. A banner in the form says that the configuration comes from a container label: review it before
-  you save, nothing is saved before you do. The text is refused (and shown as ignored, with the reason) when
-  it is longer than 16 KiB, contains any Lua (`*_by_lua*` directives and blocks, `lua_*`), an `include`, or
-  a log/include path that advanced configuration doesn't allow. While the switch is off, NPM only says that
-  the container has such a label, never its content.
+  you save, nothing is saved before you do. While the switch is off, NPM only says that the container has
+  such a label, never its content.
+
+  The label is limited to a short **allowlist** of directives, each written as a plain statement
+  (`name value;`), no blocks at all (no `location`, `if`, `limit_except`, ...). It may only change how the
+  host talks to its upstream and what it answers, never which files nginx reads or writes, where it proxies
+  to, or what it runs:
+
+  | What | Directives |
+  |---|---|
+  | Headers | `proxy_set_header`, `proxy_hide_header`, `proxy_pass_header`, `add_header`, `more_set_headers`, `more_clear_headers`, `more_set_input_headers`, `more_clear_input_headers` |
+  | Request body, buffering | `client_max_body_size`, `client_body_buffer_size`, `proxy_buffering`, `proxy_request_buffering`, `proxy_buffer_size`, `proxy_buffers`, `proxy_busy_buffers_size` |
+  | Timeouts | `proxy_read_timeout`, `proxy_send_timeout`, `proxy_connect_timeout` |
+  | Connection to the upstream | `proxy_http_version`, `proxy_ssl_server_name` |
+  | Rewriting the answer | `proxy_redirect`, `proxy_cookie_path`, `proxy_cookie_domain`, `proxy_cookie_flags`, `sub_filter`, `sub_filter_once`, `sub_filter_types` |
+  | Compression, expiry | `gzip`, `gzip_types`, `expires` |
+
+  Anything else is refused and shown as ignored, with the first directive that isn't allowed, for example
+  `alias`, `root`, `include`, `proxy_pass`, `auth_request`, `dav_methods`, `*_temp_path`, `proxy_store`,
+  logs, Lua, perl, njs or ssi. So is a text longer than 16 KiB, with unbalanced braces, or one nginx would
+  not read. SSO and everything else go through [snippets](/advanced-config/snippets), which an administrator
+  writes; the label can name them with `npm.snippets`.
 
 ```yaml
 services:

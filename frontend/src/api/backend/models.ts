@@ -347,10 +347,9 @@ export type LabelAdvancedConfigStatus =
 	| "disabled"
 	| "admin_only"
 	| "too_long"
-	| "lua"
-	| "include"
-	| "forbidden_directive"
-	| "unbalanced_braces";
+	| "unbalanced_braces"
+	| "invalid"
+	| "not_allowed";
 
 export interface UpstreamSuggestion {
 	domainNames: string[];
@@ -380,6 +379,8 @@ export interface UpstreamSuggestion {
 	// checks; advancedConfigStatus says why it is missing (null: no such label)
 	advancedConfig?: string | null;
 	advancedConfigStatus?: LabelAdvancedConfigStatus | null;
+	// not_allowed (admins only): the first directive that isn't on the label's allowlist
+	advancedConfigDirective?: string | null;
 	// a host (visible to the user) already serving one of the domains: the forward host picker marks the
 	// container and doesn't fill the domains in. Always null for a container with locationPath.
 	existingHostId: number | null;

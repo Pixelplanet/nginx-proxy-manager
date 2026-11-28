@@ -334,10 +334,9 @@ const ADVANCED_STATUS_KEYS: Record<string, string> = {
 	disabled: "docker-labels.advanced-config.disabled",
 	admin_only: "docker-labels.advanced-config.admin-only",
 	too_long: "docker-labels.advanced-config.too-long",
-	lua: "docker-labels.advanced-config.lua",
-	include: "docker-labels.advanced-config.include",
-	forbidden_directive: "docker-labels.advanced-config.forbidden-directive",
 	unbalanced_braces: "docker-labels.advanced-config.unbalanced-braces",
+	invalid: "docker-labels.advanced-config.invalid",
+	not_allowed: "docker-labels.advanced-config.not-allowed",
 };
 
 /**
@@ -366,7 +365,12 @@ export function LabelExtrasHint({ suggestion }: { suggestion?: UpstreamSuggestio
 				<div data-testid="advanced-config-ignored">
 					<T
 						id="docker-labels.advanced-config-ignored"
-						data={{ reason: intl.formatMessage({ id: statusKey }) }}
+						data={{
+							reason: intl.formatMessage(
+								{ id: statusKey },
+								{ directive: suggestion.advancedConfigDirective || "?" },
+							),
+						}}
 					/>
 				</div>
 			) : null}
