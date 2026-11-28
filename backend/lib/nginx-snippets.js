@@ -221,10 +221,11 @@ const checkSnippetPart = (text, part = "location", includes = null) => {
  * level. The label comes from whoever can start containers, not from an admin, so it is limited to what changes
  * how the host talks to its own upstream and what it answers, never what nginx reads, writes or runs:
  *
- * - request and response headers: proxy_set_header, proxy_hide_header, proxy_pass_header, add_header and the
- *   headers-more directives (more_set_headers, more_clear_headers, more_set_input_headers,
- *   more_clear_input_headers). A client can send any request header itself; an auth snippet's own
- *   proxy_set_header lines stay in place.
+ * - response headers: add_header, proxy_hide_header, proxy_pass_header and the headers-more directives for them
+ *   (more_set_headers, more_clear_headers). Request headers to the upstream are not on the list
+ *   (proxy_set_header, more_set_input_headers, more_clear_input_headers): they are exactly what an auth snippet
+ *   controls. A label `proxy_set_header Remote-User admin;` next to a snippet's `proxy_set_header Remote-User
+ *   $user;` would send both values (`admin, alice`), and an upstream that trusts the header would take the first.
  * - request body and buffering: client_max_body_size, client_body_buffer_size, proxy_buffering,
  *   proxy_request_buffering, proxy_buffer_size, proxy_buffers, proxy_busy_buffers_size (in memory; the temp file
  *   paths are not on the list)
@@ -241,14 +242,11 @@ const checkSnippetPart = (text, part = "location", includes = null) => {
  * which an admin writes.
  */
 const LABEL_DIRECTIVES = new Set([
-	"proxy_set_header",
 	"proxy_hide_header",
 	"proxy_pass_header",
 	"add_header",
 	"more_set_headers",
 	"more_clear_headers",
-	"more_set_input_headers",
-	"more_clear_input_headers",
 	"client_max_body_size",
 	"client_body_buffer_size",
 	"proxy_buffering",

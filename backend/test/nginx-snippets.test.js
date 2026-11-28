@@ -193,14 +193,11 @@ describe("npm.advanced_config label checks", () => {
 			directive: null,
 		});
 		const all = [
-			"proxy_set_header X-Real-IP $remote_addr;",
 			"proxy_hide_header X-Powered-By;",
 			"proxy_pass_header Server;",
 			'add_header X-Frame-Options "SAMEORIGIN" always;',
 			'more_set_headers "Server: x";',
 			"more_clear_headers X-Powered-By;",
-			'more_set_input_headers "X-A: b";',
-			"more_clear_input_headers X-B;",
 			"client_body_buffer_size 1m;",
 			"proxy_buffering off;",
 			"proxy_request_buffering off;",
@@ -224,7 +221,28 @@ describe("npm.advanced_config label checks", () => {
 			"# a comment\n",
 		].join("\n");
 		assert.equal(checkLabelAdvancedConfig(all).code, null);
-		assert.equal(LABEL_DIRECTIVES.size, 30);
+		assert.equal(LABEL_DIRECTIVES.size, 27);
+	});
+
+	it("refuses request headers to the upstream: they are what an auth snippet sets (Remote-User: admin, alice)", () => {
+		for (const [text, directive] of [
+			["proxy_set_header Remote-User admin;", "proxy_set_header"],
+			["proxy_set_header Remote-Groups admins;", "proxy_set_header"],
+			['more_set_input_headers "Remote-User: admin";', "more_set_input_headers"],
+			["more_clear_input_headers Remote-User;", "more_clear_input_headers"],
+			["client_max_body_size 5m;\nproxy_set_header X-A 1;", "proxy_set_header"],
+		]) {
+			assert.deepEqual(
+				{ code: checkLabelAdvancedConfig(text).code, directive: checkLabelAdvancedConfig(text).directive },
+				{ code: "not_allowed", directive },
+				text,
+			);
+		}
+		// response headers stay allowed
+		assert.equal(
+			checkLabelAdvancedConfig('add_header X-Frame-Options "DENY";\nmore_set_headers "X-A: 1";').code,
+			null,
+		);
 	});
 
 	it("refuses file read and write primitives (the WebDAV upload into /data/nginx/custom/http.conf)", () => {
@@ -275,7 +293,7 @@ describe("npm.advanced_config label checks", () => {
 			["incl\\ude /x;", "incl\\ude"],
 			["if ($host) { add_header X 1; }", "if"],
 			["limit_except GET { deny all; }", "limit_except"],
-			["proxy_set_header X 1;\nlocation /a { }", "location"],
+			["add_header X 1;\nlocation /a { }", "location"],
 		]) {
 			assert.deepEqual([refused(text).code, refused(text).directive], ["not_allowed", directive], text);
 		}

@@ -170,7 +170,7 @@ configuration themselves.
 
   | What | Directives |
   |---|---|
-  | Headers | `proxy_set_header`, `proxy_hide_header`, `proxy_pass_header`, `add_header`, `more_set_headers`, `more_clear_headers`, `more_set_input_headers`, `more_clear_input_headers` |
+  | Response headers | `add_header`, `more_set_headers`, `more_clear_headers`, `proxy_hide_header`, `proxy_pass_header` |
   | Request body, buffering | `client_max_body_size`, `client_body_buffer_size`, `proxy_buffering`, `proxy_request_buffering`, `proxy_buffer_size`, `proxy_buffers`, `proxy_busy_buffers_size` |
   | Timeouts | `proxy_read_timeout`, `proxy_send_timeout`, `proxy_connect_timeout` |
   | Connection to the upstream | `proxy_http_version`, `proxy_ssl_server_name` |
@@ -179,7 +179,9 @@ configuration themselves.
 
   Anything else is refused and shown as ignored, with the first directive that isn't allowed, for example
   `alias`, `root`, `include`, `proxy_pass`, `auth_request`, `dav_methods`, `*_temp_path`, `proxy_store`,
-  logs, Lua, perl, njs or ssi. So is a text longer than 16 KiB, with unbalanced braces, or one nginx would
+  logs, Lua, perl, njs or ssi. Request headers to the upstream (`proxy_set_header`, `more_set_input_headers`,
+  `more_clear_input_headers`) are refused too: they are what an SSO snippet sets (`Remote-User`, ...), and a
+  label `proxy_set_header Remote-User admin;` next to it would reach the app as `Remote-User: admin, alice`. So is a text longer than 16 KiB, with unbalanced braces, or one nginx would
   not read. SSO and everything else go through [snippets](/advanced-config/snippets), which an administrator
   writes; the label can name them with `npm.snippets`.
 
