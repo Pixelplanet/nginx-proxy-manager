@@ -201,6 +201,8 @@ describe("docker: DOCKER_HOST parsing and allowlist", () => {
 			path: null,
 			forward_path: null,
 			ignored_paths: [],
+			snippets: { names: [], ignored: [] },
+			advanced_config: null,
 		};
 		assert.deepEqual(parseNpmLabels({ "npm.port": "8080", "npm.scheme": "HTTPS", "npm.hide": "no" }), {
 			hide: false,
@@ -240,6 +242,8 @@ describe("docker: DOCKER_HOST parsing and allowlist", () => {
 				path: null,
 				forward_path: null,
 				ignored_paths: [],
+				snippets: { names: [], ignored: [] },
+				advanced_config: null,
 			},
 		);
 		assert.equal(parseNpmLabels({ "npm.port": "80abc" }).port, null);
@@ -432,6 +436,9 @@ describe("docker: candidate parsing from fixture JSON", () => {
 			location_path: null,
 			location_forward_path: null,
 			ignored_paths: [],
+			snippets: [],
+			ignored_snippets: [],
+			label_advanced_config: null,
 			existing_host_id: null,
 			existing_host_type: null,
 		});
@@ -475,6 +482,9 @@ describe("docker: candidate parsing from fixture JSON", () => {
 			location_path: null,
 			location_forward_path: null,
 			ignored_paths: [],
+			snippets: [],
+			ignored_snippets: [],
+			label_advanced_config: null,
 			existing_host_id: null,
 			existing_host_type: null,
 		});

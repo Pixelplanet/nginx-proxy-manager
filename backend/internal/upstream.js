@@ -1,5 +1,6 @@
 import errs from "../lib/error.js";
 import {
+	applyLabelPolicy,
 	buildHistoryCandidates,
 	excludeHidden,
 	markExistingHosts,
@@ -20,6 +21,7 @@ import { TooManyRequestsError } from "../lib/upstream/errors.js";
 import { HealthMonitor, visibilityFilter } from "../lib/upstream/health.js";
 import { createRateLimiter } from "../lib/upstream/rate-limit.js";
 import { debug, global as logger } from "../logger.js";
+import nginxSnippetModel from "../models/nginx_snippet.js";
 import proxyHostModel from "../models/proxy_host.js";
 import streamModel from "../models/stream.js";
 import internalDeadHost from "./dead-host.js";
@@ -184,6 +186,19 @@ const getHistory = async (access) => {
 	}
 };
 
+/**
+ * @returns {Promise<Set<string>>} names of the snippets that exist, empty when they can't be read
+ */
+const loadSnippetNames = async () => {
+	try {
+		const rows = await nginxSnippetModel.query().select("name").where("is_deleted", 0);
+		return new Set(rows.map((r) => r.name));
+	} catch (err) {
+		logger.warn(`Could not read the nginx snippets for label suggestions: ${err.message}`);
+		return new Set();
+	}
+};
+
 const rateKey = (access) => `${access.token.getUserId(0)}`;
 
 const internalUpstream = {
@@ -209,11 +224,19 @@ const internalUpstream = {
 			}
 		}
 
-		const [discovery, history] = await Promise.all([getDiscovery(refresh), getHistory(access)]);
+		const isAdmin = !!access.isAdmin?.();
+		const [discovery, history, snippetNames] = await Promise.all([
+			getDiscovery(refresh),
+			getHistory(access),
+			isAdmin ? loadSnippetNames() : Promise.resolve(new Set()),
+		]);
 		return {
 			providers: { ...discovery.providers, history: history.status },
 			// Label suggestions point at an existing host already using one of their domains
-			items: markExistingHosts(mergeCandidates([discovery.items, history.items]), history.hosts),
+			items: applyLabelPolicy(markExistingHosts(mergeCandidates([discovery.items, history.items]), history.hosts), {
+				isAdmin,
+				snippetNames,
+			}),
 			generated_at: new Date().toISOString(),
 		};
 	},

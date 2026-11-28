@@ -1,0 +1,98 @@
+{
+	"operationId": "deleteNginxSnippet",
+	"summary": "Delete a nginx snippet",
+	"description": "Requires admin.",
+	"tags": [
+		"snippets"
+	],
+	"security": [
+		{
+			"bearerAuth": [
+				"admin"
+			]
+		}
+	],
+	"parameters": [
+		{
+			"in": "path",
+			"name": "snippetID",
+			"description": "Snippet ID",
+			"schema": {
+				"type": "integer",
+				"minimum": 1
+			},
+			"required": true,
+			"example": 1
+		}
+	],
+	"responses": {
+		"200": {
+			"description": "200 response",
+			"content": {
+				"application/json": {
+					"examples": {
+						"default": {
+							"value": true
+						}
+					},
+					"schema": {
+						"type": "boolean"
+					}
+				}
+			}
+		},
+		"403": {
+			"description": "Not an admin",
+			"content": {
+				"application/json": {
+					"schema": {
+						"$ref": "../../../../components/error.json"
+					}
+				}
+			}
+		},
+		"404": {
+			"description": "Not found",
+			"content": {
+				"application/json": {
+					"schema": {
+						"$ref": "../../../../components/error.json"
+					}
+				}
+			}
+		},
+		"409": {
+			"description": "Hosts use the snippet: error.details (kind snippet_in_use) lists them",
+			"content": {
+				"application/json": {
+					"examples": {
+						"default": {
+							"value": {
+								"error": {
+									"code": 409,
+									"message": "Snippet \"authelia\" is used by 1 proxy host: take it off that host first",
+									"message_i18n": "snippets.in-use",
+									"details": {
+										"kind": "snippet_in_use",
+										"name": "authelia",
+										"hosts": [
+											{
+												"id": 3,
+												"domain_names": [
+													"app.example.com"
+												]
+											}
+										]
+									}
+								}
+							}
+						}
+					},
+					"schema": {
+						"$ref": "../../../../components/error.json"
+					}
+				}
+			}
+		}
+	}
+}

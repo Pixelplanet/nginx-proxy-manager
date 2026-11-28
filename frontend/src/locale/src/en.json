@@ -356,6 +356,30 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Add as custom location instead"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Advanced configuration from the container label of {name} — review it before saving. Nothing is saved until you save."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Not used: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "only an admin can use it"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "the server doesn't allow it (NPM_LABEL_ADVANCED_CONFIG is off)"
+	},
+	"docker-labels.advanced-config.invalid": {
+		"defaultMessage": "nginx would not read it"
+	},
+	"docker-labels.advanced-config.not-allowed": {
+		"defaultMessage": "{directive} is not on the list of directives a label may use (headers, timeouts, body size, buffering, proxy_redirect, cookies, sub_filter, gzip, expires); anything else goes in a snippet"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "it is longer than 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "its curly braces are not balanced"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "domain in use"
 	},
@@ -379,6 +403,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Expects to be served under {path} (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "This container asks for snippets (npm.snippets): only an admin can add them."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Not used from npm.snippets (no such snippet, or not a valid name): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Used by a redirection host: change or remove it first} dead_host {Used by a 404 host: change or remove it first} other {Used by a proxy host}}."
@@ -497,6 +527,9 @@
 	"host-status.resolver-only": {
 		"defaultMessage": "{where}: nginx can't resolve {target}"
 	},
+	"host-status.snippets-blocked": {
+		"defaultMessage": "Not served (503)"
+	},
 	"host-status.unreachable": {
 		"defaultMessage": "{where}: {target} is not reachable"
 	},
@@ -596,6 +629,9 @@
 	"location-check.invalid_host": {
 		"defaultMessage": "The forward host contains characters that are not allowed (spaces, quotes, ;, braces, $, # or \\). A single nginx variable such as $backend is allowed."
 	},
+	"location-check.missing_snippet": {
+		"defaultMessage": "Not served (503): it uses the snippet {names}, which doesn't exist (any more). Create the snippet again or take it off the location."
+	},
 	"location-check.named_forward_path": {
 		"defaultMessage": "A forward path without an nginx variable can't be used with a named location; use a variable such as $request_uri or remove the forward path."
 	},
@@ -604,6 +640,9 @@
 	},
 	"location-check.regex_forward_path": {
 		"defaultMessage": "A forward path without an nginx variable can't be used with a regular-expression location; use a capture such as /v1/$1, remove the forward path or use a prefix location."
+	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Not served: it would take requests away from {path}, which a snippet protects, without that snippet. Give it the same snippets, change its path, or put the snippet on the host."
 	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "The advanced configuration of this location has unbalanced braces."
@@ -886,6 +925,15 @@
 	},
 	"nginx-error.show-output": {
 		"defaultMessage": "Show nginx output"
+	},
+	"nginx-error.snippet": {
+		"defaultMessage": "Nginx rejected the snippet \"{name}\""
+	},
+	"nginx-error.snippet-host": {
+		"defaultMessage": "Nginx rejected {host} with the snippet \"{name}\""
+	},
+	"nginx-error.snippet-part-line": {
+		"defaultMessage": "Error in the {part, select, server {server part} other {location part}} of the snippet \"{name}\", line {line}"
 	},
 	"nginx-error.too-many-broken-hosts": {
 		"defaultMessage": "Too many broken host configs to repair in one go (more than {max}). Regenerate all host configs (Settings > Nginx Configuration, or restart NPM), then try again."
@@ -1180,6 +1228,138 @@
 	},
 	"sign-in": {
 		"defaultMessage": "Sign in"
+	},
+	"snippet": {
+		"defaultMessage": "Snippet"
+	},
+	"snippets": {
+		"defaultMessage": "Snippets"
+	},
+	"snippets.blocked": {
+		"defaultMessage": "Every request to this host gets a 503: its snippet {names} is missing, its location part can't cover the host because the advanced configuration defines locations of its own, or a location of the host would serve requests without it. Create the snippet again, move those locations to custom locations, or take the snippet off the host."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "With this change the snippet can't protect a host that uses it: one of its locations would serve requests without it. Change those locations first."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "A location would serve requests without the snippets that protect them: it catches a snippet's internal location, or takes requests away from a location with snippets it doesn't have. Give it the same snippets, change its path, turn off Cache Assets for a regex location with snippets, or put the snippet on the host."
+	},
+	"snippets.delete-in-use": {
+		"defaultMessage": "It is used by {count} {count, plural, =1 {proxy host} other {proxy hosts}}: it can only be deleted once no host uses it."
+	},
+	"snippets.description": {
+		"defaultMessage": "Description"
+	},
+	"snippets.host-hint": {
+		"defaultMessage": "Their server part goes into the host's server block, their location part into every location of the host (the main location, each custom location and the cached-asset locations)."
+	},
+	"snippets.in-use": {
+		"defaultMessage": "This snippet is used by proxy hosts: take it off those hosts first"
+	},
+	"snippets.in-use-hosts": {
+		"defaultMessage": "This snippet is used by {hosts}: take it off those hosts first"
+	},
+	"snippets.in-use-rename": {
+		"defaultMessage": "This snippet is used by proxy hosts and can't be renamed: take it off those hosts first"
+	},
+	"snippets.in-use-rename-hosts": {
+		"defaultMessage": "This snippet is used by {hosts} and can't be renamed: take it off those hosts first"
+	},
+	"snippets.invalid-name": {
+		"defaultMessage": "Use only lower case letters, digits, _ and -, starting with a letter or digit (at most 64 characters)"
+	},
+	"snippets.location-config": {
+		"defaultMessage": "Location part"
+	},
+	"snippets.location-config.hint": {
+		"defaultMessage": "Included in each location that uses the snippet: every location of the host for the host's snippets, a custom location for its own. For example auth_request and the headers to pass on."
+	},
+	"snippets.location-hint": {
+		"defaultMessage": "Their location part goes into this location, their server part into the host's server block."
+	},
+	"snippets.missing": {
+		"defaultMessage": "Custom locations that use {names} are not served (503): no such snippet."
+	},
+	"snippets.name-hint": {
+		"defaultMessage": "Lower case letters, digits, _ and -. Hosts and the npm.snippets label use the snippet by this name."
+	},
+	"snippets.name-taken": {
+		"defaultMessage": "A snippet with this name exists already"
+	},
+	"snippets.no-options": {
+		"defaultMessage": "No snippets. Create them on the Snippets page (Hosts menu)."
+	},
+	"snippets.part-error": {
+		"defaultMessage": "{part, select, server {Server part} other {Location part}}: {reason}"
+	},
+	"snippets.part.forbidden-directive": {
+		"defaultMessage": "it writes to or includes files that NPM manages"
+	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "a location in it needs the modifier ^~ or = (or a name, @…): without it a regex location of the host can catch its requests, eg. the auth_request subrequest. Write location ^~ /path"
+	},
+	"snippets.part.too-long": {
+		"defaultMessage": "it is longer than 64 KiB"
+	},
+	"snippets.part.unbalanced-braces": {
+		"defaultMessage": "its curly braces are not balanced"
+	},
+	"snippets.placeholder": {
+		"defaultMessage": "Select snippets…"
+	},
+	"snippets.readonly": {
+		"defaultMessage": "Snippets (set by an admin): {names}"
+	},
+	"snippets.refused": {
+		"defaultMessage": "Every request to this host gets a 503: the server part of the snippet {names} defines a location without ^~ or = (saved before this was refused), which a regex location of the host could catch. Change it to location ^~ /path or location = /path on the Snippets page."
+	},
+	"snippets.server-config": {
+		"defaultMessage": "Server part"
+	},
+	"snippets.server-config.hint": {
+		"defaultMessage": "Included at server level of every host that uses the snippet, on the host or on one of its custom locations. For example the internal location an auth_request goes to: write it as location ^~ /path or location = /path, so that no regex location of the host can catch its requests."
+	},
+	"snippets.shadowed.acme-challenge": {
+		"defaultMessage": "Location {path} answers 503: it is within {by}, which NPM serves without any login for certificate renewals. Change its path."
+	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Every request to this host gets a 503: location {path} in the advanced configuration would take requests away from {by}, which has snippets it can't get. Move it to a custom location or change its path."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Every request to this host gets a 503: with Cache Assets the asset cache would serve the assets of the regex location {by} without its snippets. Turn off Cache Assets, use a prefix location, or put the snippet on the host."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "Location {path} answers 503: it would take requests away from {by}, which has snippets it doesn't have. Give it the same snippets or change its path."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "Location {path} is left out: it would catch the requests to the snippet's {by} (eg. the auth subrequest), and every request could pass."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Every request to this host gets a 503: location {path} of a snippet's server part would take requests away from {by}, which has snippets it doesn't have. Change the snippet or the path."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Every request to this host gets a 503: location {path} doesn't get the host's snippets."
+	},
+	"snippets.test-ok": {
+		"defaultMessage": "nginx accepts the snippet (checked in a test host{count, plural, =0 {} =1 { and in the host that uses it} other { and in the # hosts that use it}})."
+	},
+	"snippets.unknown": {
+		"defaultMessage": "One of the selected snippets doesn't exist (any more)"
+	},
+	"snippets.unplaced": {
+		"defaultMessage": "The location part of {names} can't cover the whole host: the advanced configuration defines locations of its own."
+	},
+	"snippets.unplaced-hosts": {
+		"defaultMessage": "The location part can't cover a host that uses the snippet (its advanced configuration defines locations of its own): move them to custom locations there, or take the snippet off that host first."
+	},
+	"snippets.unplaced-hosts-list": {
+		"defaultMessage": "The location part can't cover {hosts} (the advanced configuration defines locations of its own): move them to custom locations there, or take the snippet off first."
+	},
+	"snippets.unplaced-refused": {
+		"defaultMessage": "The location part of the host's snippets can't cover the whole host: the advanced configuration defines locations of its own. Move them to custom locations, or take the snippets off the host."
+	},
+	"snippets.used-by": {
+		"defaultMessage": "Used by {count} {count, plural, =1 {proxy host} other {proxy hosts}}. Saving checks the change with nginx in each of them."
 	},
 	"ssl-certificate": {
 		"defaultMessage": "SSL Certificate"

@@ -81,6 +81,8 @@ host field of a proxy host, they fill in the rest of the form:
 | `npm.hide` | `npm.hide=true` | Never suggest this container, also not through DNS discovery (see below) |
 | `npm.path` | `npm.path=/api/` | The custom location path the container expects to be served under, on the host for its `npm.domain` (see [Frontend and API on one domain](#frontend-and-api-on-one-domain)) |
 | `npm.forward_path` | `npm.forward_path=/` | With `npm.path`: the path sent to the container. `/` strips the location path (`/api/users` arrives as `/users`); left out, the request path is passed on unchanged |
+| `npm.snippets` | `npm.snippets=authelia` | [Nginx snippets](/advanced-config/snippets) for the host (or, with `npm.path`, its custom location), comma and/or space separated. They must exist in NPM; administrators only (see [Snippets and advanced configuration](#snippets-and-advanced-configuration)) |
+| `npm.advanced_config` | `npm.advanced_config=client_max_body_size 50m;` | Advanced configuration for the host (or, with `npm.path`, its custom location), limited to an [allowlist](#snippets-and-advanced-configuration) of directives (headers, timeouts, body size, ...). Off unless the server sets `NPM_LABEL_ADVANCED_CONFIG=true`; administrators only |
 
 `npm.hide` needs Docker discovery: DNS discovery can't read labels, so it leaves out the names and
 addresses Docker discovery reports as hidden. With DNS discovery alone, or while Docker discovery
@@ -140,6 +142,61 @@ already in use".
 
 NPM never creates or changes hosts by itself because of labels; they are only read to fill in the
 form, and nothing is saved until you save.
+
+#### Snippets and advanced configuration
+
+Two labels bring nginx configuration along. Both are only for administrators, like snippets and advanced
+configuration themselves.
+
+- **`npm.snippets`** names [snippets](/advanced-config/snippets) an administrator has created in NPM, for
+  example `npm.snippets: "authelia"` for an app behind SSO. A label can't create a snippet or change one.
+  When an administrator picks the container on a new proxy host, the host's snippets are filled in while
+  that field is still empty (for a container with `npm.path`: the custom location's snippets, also when the
+  ready-made location is added). Names that don't exist (or aren't valid names) are left out and shown under
+  the container. For other users the label is ignored, and the form says that an administrator has to add
+  the snippets.
+- **`npm.advanced_config`** carries raw nginx configuration. It is **off by default**: whoever can start
+  containers next to NPM could otherwise propose nginx configuration. With `NPM_LABEL_ADVANCED_CONFIG=true`
+  on the NPM container, administrators get the label's text when they pick the container, and it fills in
+  the host's advanced configuration (or the custom location's, with `npm.path`) only when that is still
+  empty. A banner in the form says that the configuration comes from a container label: review it before
+  you save, nothing is saved before you do. While the switch is off, NPM only says that the container has
+  such a label, never its content.
+
+  The label is limited to a short **allowlist** of directives, each written as a plain statement
+  (`name value;`), no blocks at all (no `location`, `if`, `limit_except`, ...). It may only change how the
+  host talks to its upstream and what it answers, never which files nginx reads or writes, where it proxies
+  to, or what it runs:
+
+  | What | Directives |
+  |---|---|
+  | Response headers | `add_header`, `more_set_headers`, `more_clear_headers`, `proxy_hide_header`, `proxy_pass_header` |
+  | Request body, buffering | `client_max_body_size`, `client_body_buffer_size`, `proxy_buffering`, `proxy_request_buffering`, `proxy_buffer_size`, `proxy_buffers`, `proxy_busy_buffers_size` |
+  | Timeouts | `proxy_read_timeout`, `proxy_send_timeout`, `proxy_connect_timeout` |
+  | Connection to the upstream | `proxy_http_version`, `proxy_ssl_server_name` |
+  | Rewriting the answer | `proxy_redirect`, `proxy_cookie_path`, `proxy_cookie_domain`, `proxy_cookie_flags`, `sub_filter`, `sub_filter_once`, `sub_filter_types` |
+  | Compression, expiry | `gzip`, `gzip_types`, `expires` |
+
+  Anything else is refused and shown as ignored, with the first directive that isn't allowed, for example
+  `alias`, `root`, `include`, `proxy_pass`, `auth_request`, `dav_methods`, `*_temp_path`, `proxy_store`,
+  logs, Lua, perl, njs or ssi. Request headers to the upstream (`proxy_set_header`, `more_set_input_headers`,
+  `more_clear_input_headers`) are refused too: they are what an SSO snippet sets (`Remote-User`, ...), and a
+  label `proxy_set_header Remote-User admin;` next to it would reach the app as `Remote-User: admin, alice`. So is a text longer than 16 KiB, with unbalanced braces, or one nginx would
+  not read. SSO and everything else go through [snippets](/advanced-config/snippets), which an administrator
+  writes; the label can name them with `npm.snippets`.
+
+```yaml
+services:
+  wiki:
+    image: example/wiki
+    networks: [npm_default]
+    labels:
+      npm.domain: "wiki.example.com"
+      npm.port: "3000"
+      npm.snippets: "authelia"              # created by an administrator under Hosts > Snippets
+      npm.advanced_config: |                # only with NPM_LABEL_ADVANCED_CONFIG=true
+        client_max_body_size 50m;
+```
 
 #### Frontend and API on one domain
 
@@ -416,6 +473,7 @@ seconds. `NPM_UPSTREAM_CHECK=false` switches it off as well.
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker API address: `unix:///path/to/socket` or `tcp://host:port` |
 | `NPM_UPSTREAM_CHECK` | `true` | Allow reachability checks (form badges and health monitor) |
 | `NPM_UPSTREAM_HEALTH_INTERVAL` | `60` | Seconds between health monitor rounds; `0` turns it off |
+| `NPM_LABEL_ADVANCED_CONFIG` | `false` | Offer the `npm.advanced_config` label's nginx configuration to administrators when they pick a container |
 
 `NPM_LOCATION_DYNAMIC_DNS` (whether custom locations resolve their host at request time) and
 `NPM_RECONCILE_ON_START` (startup repair of host configurations) are covered on the custom locations

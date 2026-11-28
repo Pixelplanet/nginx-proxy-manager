@@ -1,0 +1,161 @@
+{
+	"operationId": "testNginxSnippet",
+	"summary": "Test a nginx snippet without saving it",
+	"description": "The same checks as a save (with the proxy hosts that use the snippet, when `id` is given), nothing is changed. Requires admin.",
+	"tags": [
+		"snippets"
+	],
+	"security": [
+		{
+			"bearerAuth": [
+				"admin"
+			]
+		}
+	],
+	"requestBody": {
+		"description": "Snippet as it would be saved; with id the stored snippet's values fill in the missing fields",
+		"required": true,
+		"content": {
+			"application/json": {
+				"schema": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"id": {
+							"type": "integer",
+							"minimum": 1,
+							"description": "The snippet being edited: checked with the hosts that use it",
+							"example": 1
+						},
+						"name": {
+							"$ref": "../../../../components/nginx-snippet-object.json#/properties/name"
+						},
+						"description": {
+							"$ref": "../../../../components/nginx-snippet-object.json#/properties/description"
+						},
+						"server_config": {
+							"$ref": "../../../../components/nginx-snippet-object.json#/properties/server_config"
+						},
+						"location_config": {
+							"$ref": "../../../../components/nginx-snippet-object.json#/properties/location_config"
+						},
+						"meta": {
+							"$ref": "../../../../components/nginx-snippet-object.json#/properties/meta"
+						}
+					}
+				},
+				"example": {
+					"name": "authelia",
+					"server_config": "location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}",
+					"location_config": "auth_request /internal/authelia/authz;\nauth_request_set $user $upstream_http_remote_user;\nproxy_set_header Remote-User $user;\nerror_page 401 =302 https://auth.example.com/?rd=$scheme://$http_host$request_uri;"
+				}
+			}
+		}
+	},
+	"responses": {
+		"200": {
+			"description": "200 response",
+			"content": {
+				"application/json": {
+					"examples": {
+						"default": {
+							"value": {
+								"ok": true,
+								"nginx_err": null,
+								"nginx_details": null,
+								"hosts": [
+									{
+										"id": 3
+									}
+								]
+							}
+						}
+					},
+					"schema": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"ok",
+							"nginx_err",
+							"nginx_details",
+							"hosts"
+						],
+						"properties": {
+							"ok": {
+								"type": "boolean",
+								"example": true
+							},
+							"nginx_err": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Why nginx rejects the snippet, the message a save would fail with",
+								"example": null
+							},
+							"nginx_details": {
+								"description": "Structured details of nginx_err, same shape as error.details of a failed save (context snippet, area snippet_server / snippet_location, relative_line)",
+								"example": null,
+								"oneOf": [
+									{
+										"type": "null"
+									},
+									{
+										"$ref": "../../../../components/error-object.json#/properties/details"
+									}
+								]
+							},
+							"hosts": {
+								"type": "array",
+								"description": "The proxy hosts that were checked with it",
+								"example": [{ "id": 3 }],
+								"items": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"id"
+									],
+									"properties": {
+										"id": {
+											"type": "integer"
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"400": {
+			"description": "Invalid payload or a forbidden directive (error.details kind snippet_part names the part and the code; code location_modifier: a location of the server part without ^~ or = or a name, detail is its location line), or a location part that can't cover a host that uses the snippet (its advanced configuration defines locations) (error.details kind snippet_unplaced lists the hosts)",
+			"content": {
+				"application/json": {
+					"schema": {
+						"$ref": "../../../../components/error.json"
+					}
+				}
+			}
+		},
+		"403": {
+			"description": "Not an admin",
+			"content": {
+				"application/json": {
+					"schema": {
+						"$ref": "../../../../components/error.json"
+					}
+				}
+			}
+		},
+		"404": {
+			"description": "No snippet with that id",
+			"content": {
+				"application/json": {
+					"schema": {
+						"$ref": "../../../../components/error.json"
+					}
+				}
+			}
+		}
+	}
+}

@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
 	getHostStatus,
 	getTestLocationIndex,
+	hasSaveWarnings,
 	hostStatusRank,
 	isVariableHost,
 	locationHostPart,
+	locationStatusText,
 	sortByHostStatus,
 	sortByHostStatusWithHealth,
 } from "./HostStatus";
@@ -110,6 +112,51 @@ describe("getHostStatus", () => {
 	it("keeps a target whose path no longer matches the reported location", () => {
 		const status = getHostStatus(true, meta, health([target({ locationIndex: 0, path: "/other" })]));
 		expect(status.unhealthyTargets).toHaveLength(1);
+	});
+
+	it("is an error while the host's own snippets are missing: nginx answers 503", () => {
+		const blocked = {
+			nginxOnline: true,
+			nginxSnippets: { applied: [], missing: ["authelia"], unplaced: [], blocked: ["authelia"] },
+		} as HostMeta;
+		const status = getHostStatus(true, blocked);
+		expect(status.state).toBe("error");
+		expect(status.snippetsBlocked).toEqual(["authelia"]);
+		expect(hasSaveWarnings(blocked)).toBe(true);
+		// a missing snippet on a location only: that location is quarantined, a warning
+		expect(
+			getHostStatus(true, {
+				nginxOnline: true,
+				nginxSnippets: { applied: [], missing: ["authelia"], unplaced: [], blocked: [] },
+			}).state,
+		).toBe("online");
+		expect(getHostStatus(false, blocked).state).toBe("disabled");
+	});
+
+	it("words a location quarantined because it would take requests from one a snippet protects", () => {
+		expect(
+			locationStatusText({
+				status: "quarantined",
+				code: "snippet_conflict",
+				params: { path: "/admin" },
+				message: "Not served: ...",
+			}).text,
+		).toBe(
+			"Not served: it would take requests away from /admin, which a snippet protects, without that snippet. Give it the same snippets, change its path, or put the snippet on the host.",
+		);
+	});
+
+	it("words a location quarantined for a missing snippet with its names", () => {
+		expect(
+			locationStatusText({
+				status: "quarantined",
+				code: "missing_snippet",
+				params: { names: "authelia" },
+				message: "Not served (503): ...",
+			}).text,
+		).toBe(
+			"Not served (503): it uses the snippet authelia, which doesn't exist (any more). Create the snippet again or take it off the location.",
+		);
 	});
 
 	it("is online without problems or failed targets", () => {

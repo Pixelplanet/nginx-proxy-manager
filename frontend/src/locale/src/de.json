@@ -356,6 +356,30 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Stattdessen als benutzerdefinierten Pfad hinzufügen"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Erweiterte Konfiguration aus dem Container-Label von {name} — vor dem Speichern prüfen. Gespeichert wird erst, wenn du speicherst."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Nicht verwendet: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "nur ein Admin kann es verwenden"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "der Server erlaubt es nicht (NPM_LABEL_ADVANCED_CONFIG ist aus)"
+	},
+	"docker-labels.advanced-config.invalid": {
+		"defaultMessage": "nginx würde es nicht lesen"
+	},
+	"docker-labels.advanced-config.not-allowed": {
+		"defaultMessage": "{directive} gehört nicht zu den Direktiven, die ein Label verwenden darf (Header, Timeouts, Body-Größe, Puffer, proxy_redirect, Cookies, sub_filter, gzip, expires); alles andere gehört in ein Snippet"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "es ist länger als 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "seine geschweiften Klammern sind nicht ausgeglichen"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "Domain belegt"
 	},
@@ -379,6 +403,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Erwartet, unter {path} bereitgestellt zu werden (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "Dieser Container möchte Snippets (npm.snippets): nur ein Admin kann sie hinzufügen."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Aus npm.snippets nicht verwendet (kein solches Snippet oder ungültiger Name): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Von einem Weiterleitungs-Host verwendet: zuerst ändern oder entfernen} dead_host {Von einem 404-Host verwendet: zuerst ändern oder entfernen} other {Von einem Proxy-Host verwendet}}."
@@ -494,6 +524,9 @@
 	"host-status.resolver-only": {
 		"defaultMessage": "{where}: nginx kann {target} nicht auflösen"
 	},
+	"host-status.snippets-blocked": {
+		"defaultMessage": "Nicht ausgeliefert (503)"
+	},
 	"host-status.unreachable": {
 		"defaultMessage": "{where}: {target} ist nicht erreichbar"
 	},
@@ -593,6 +626,9 @@
 	"location-check.invalid_host": {
 		"defaultMessage": "Der Ziel-Host enthält unzulässige Zeichen (Leerzeichen, Anführungszeichen, ;, Klammern, $, # oder \\). Eine einzelne nginx-Variable wie $backend ist erlaubt."
 	},
+	"location-check.missing_snippet": {
+		"defaultMessage": "Nicht ausgeliefert (503): sie nutzt das Snippet {names}, das es nicht (mehr) gibt. Lege das Snippet wieder an oder nimm es von der Location."
+	},
 	"location-check.named_forward_path": {
 		"defaultMessage": "Ein Weiterleitungspfad ohne nginx-Variable kann nicht mit einer benannten Location verwendet werden; verwende eine Variable wie $request_uri oder entferne den Weiterleitungspfad."
 	},
@@ -601,6 +637,9 @@
 	},
 	"location-check.regex_forward_path": {
 		"defaultMessage": "Ein Weiterleitungspfad ohne nginx-Variable kann nicht mit einer Location mit regulärem Ausdruck verwendet werden; verwende eine Gruppe wie /v1/$1, entferne den Weiterleitungspfad oder verwende eine Präfix-Location."
+	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Nicht ausgeliefert: sie würde {path}, das ein Snippet schützt, Anfragen wegnehmen, ohne dieses Snippet. Gib ihr dieselben Snippets, ändere ihren Pfad oder lege das Snippet auf den Host."
 	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "Die erweiterte Konfiguration dieser Location hat nicht ausgeglichene geschweifte Klammern."
@@ -883,6 +922,15 @@
 	},
 	"nginx-error.show-output": {
 		"defaultMessage": "Nginx-Ausgabe anzeigen"
+	},
+	"nginx-error.snippet": {
+		"defaultMessage": "Nginx hat das Snippet \"{name}\" abgelehnt"
+	},
+	"nginx-error.snippet-host": {
+		"defaultMessage": "Nginx hat {host} mit dem Snippet \"{name}\" abgelehnt"
+	},
+	"nginx-error.snippet-part-line": {
+		"defaultMessage": "Fehler im {part, select, server {Server-Teil} other {Location-Teil}} des Snippets \"{name}\", Zeile {line}"
 	},
 	"nginx-error.too-many-broken-hosts": {
 		"defaultMessage": "Zu viele fehlerhafte Host-Konfigurationen, um sie auf einmal zu reparieren (mehr als {max}). Erzeuge alle Host-Konfigurationen neu (Einstellungen > Nginx-Konfiguration, oder starte NPM neu) und versuche es dann erneut."
@@ -1168,6 +1216,138 @@
 	},
 	"sign-in": {
 		"defaultMessage": "Login"
+	},
+	"snippet": {
+		"defaultMessage": "Snippet"
+	},
+	"snippets": {
+		"defaultMessage": "Snippets"
+	},
+	"snippets.blocked": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: sein Snippet {names} fehlt, dessen Location-Teil kann den Host nicht abdecken, weil die erweiterte Konfiguration eigene Locations definiert, oder eine Location des Hosts würde Anfragen ohne es ausliefern. Lege das Snippet wieder an, verschiebe diese Locations in Custom Locations oder nimm das Snippet vom Host."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "Mit dieser Änderung kann das Snippet einen Host, der es nutzt, nicht schützen: eine seiner Locations würde Anfragen ohne es ausliefern. Ändere zuerst diese Locations."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "Eine Location würde Anfragen ohne die Snippets ausliefern, die sie schützen: sie fängt die interne Location eines Snippets ab oder nimmt einer Location mit Snippets, die ihr fehlen, Anfragen weg. Gib ihr dieselben Snippets, ändere ihren Pfad, schalte „Cache Assets“ für eine Regex-Location mit Snippets aus oder lege das Snippet auf den Host."
+	},
+	"snippets.delete-in-use": {
+		"defaultMessage": "Es wird von {count} {count, plural, =1 {Proxy Host} other {Proxy Hosts}} verwendet: es kann erst gelöscht werden, wenn kein Host es mehr verwendet."
+	},
+	"snippets.description": {
+		"defaultMessage": "Beschreibung"
+	},
+	"snippets.host-hint": {
+		"defaultMessage": "Ihr Server-Teil kommt in den Server-Block des Hosts, ihr Location-Teil in jede Location des Hosts (die Haupt-Location, jede Custom Location und die Locations für gecachte Assets)."
+	},
+	"snippets.in-use": {
+		"defaultMessage": "Dieses Snippet wird von Proxy Hosts verwendet: entferne es zuerst dort"
+	},
+	"snippets.in-use-hosts": {
+		"defaultMessage": "Dieses Snippet wird von {hosts} verwendet: entferne es zuerst dort"
+	},
+	"snippets.in-use-rename": {
+		"defaultMessage": "Dieses Snippet wird von Proxy Hosts verwendet und kann nicht umbenannt werden: entferne es zuerst dort"
+	},
+	"snippets.in-use-rename-hosts": {
+		"defaultMessage": "Dieses Snippet wird von {hosts} verwendet und kann nicht umbenannt werden: entferne es zuerst dort"
+	},
+	"snippets.invalid-name": {
+		"defaultMessage": "Nur Kleinbuchstaben, Ziffern, _ und -, beginnend mit einem Buchstaben oder einer Ziffer (höchstens 64 Zeichen)"
+	},
+	"snippets.location-config": {
+		"defaultMessage": "Location-Teil"
+	},
+	"snippets.location-config.hint": {
+		"defaultMessage": "Wird in jede Location eingebunden, die das Snippet verwendet: in jede Location des Hosts für die Snippets des Hosts, in eine Custom Location für ihre eigenen. Zum Beispiel auth_request und die weiterzugebenden Header."
+	},
+	"snippets.location-hint": {
+		"defaultMessage": "Ihr Location-Teil kommt in diese Location, ihr Server-Teil in den Server-Block des Hosts."
+	},
+	"snippets.missing": {
+		"defaultMessage": "Eigene Locations, die {names} nutzen, werden nicht ausgeliefert (503): ein solches Snippet gibt es nicht."
+	},
+	"snippets.name-hint": {
+		"defaultMessage": "Kleinbuchstaben, Ziffern, _ und -. Hosts und das Label npm.snippets verwenden das Snippet unter diesem Namen."
+	},
+	"snippets.name-taken": {
+		"defaultMessage": "Ein Snippet mit diesem Namen gibt es bereits"
+	},
+	"snippets.no-options": {
+		"defaultMessage": "Keine Snippets. Lege sie auf der Seite Snippets (Menü Hosts) an."
+	},
+	"snippets.part-error": {
+		"defaultMessage": "{part, select, server {Server-Teil} other {Location-Teil}}: {reason}"
+	},
+	"snippets.part.forbidden-directive": {
+		"defaultMessage": "sie schreibt in Dateien, die NPM verwaltet, oder bindet sie ein"
+	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "eine Location darin braucht den Modifikator ^~ oder = (oder einen Namen, @…): ohne ihn kann eine Regex-Location des Hosts ihre Anfragen abfangen, z. B. die auth_request-Unteranfrage. Schreibe location ^~ /pfad"
+	},
+	"snippets.part.too-long": {
+		"defaultMessage": "er ist länger als 64 KiB"
+	},
+	"snippets.part.unbalanced-braces": {
+		"defaultMessage": "seine geschweiften Klammern sind nicht ausgeglichen"
+	},
+	"snippets.placeholder": {
+		"defaultMessage": "Snippets auswählen…"
+	},
+	"snippets.readonly": {
+		"defaultMessage": "Snippets (von einem Admin gesetzt): {names}"
+	},
+	"snippets.refused": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: der Server-Teil des Snippets {names} definiert eine Location ohne ^~ oder = (gespeichert, bevor das abgelehnt wurde), die eine Regex-Location des Hosts abfangen könnte. Ändere sie auf der Snippets-Seite in location ^~ /pfad oder location = /pfad."
+	},
+	"snippets.server-config": {
+		"defaultMessage": "Server-Teil"
+	},
+	"snippets.server-config.hint": {
+		"defaultMessage": "Wird auf Server-Ebene jedes Hosts eingebunden, der das Snippet verwendet, am Host oder an einem seiner Custom Locations. Zum Beispiel die interne Location, an die ein auth_request geht: schreibe sie als location ^~ /pfad oder location = /pfad, damit keine Regex-Location des Hosts ihre Anfragen abfangen kann."
+	},
+	"snippets.shadowed.acme-challenge": {
+		"defaultMessage": "Location {path} antwortet mit 503: sie liegt in {by}, das NPM für Zertifikatserneuerungen ohne Anmeldung ausliefert. Ändere ihren Pfad."
+	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: Location {path} in der erweiterten Konfiguration würde {by} Anfragen wegnehmen, das Snippets hat, die sie nicht bekommen kann. Mach daraus eine Custom Location oder ändere ihren Pfad."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: mit „Cache Assets“ würde der Asset-Cache die Assets der Regex-Location {by} ohne ihre Snippets ausliefern. Schalte „Cache Assets“ aus, nutze eine Präfix-Location oder lege das Snippet auf den Host."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "Location {path} antwortet mit 503: sie würde {by} Anfragen wegnehmen, das Snippets hat, die ihr fehlen. Gib ihr dieselben Snippets oder ändere ihren Pfad."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "Location {path} wird weggelassen: sie würde die Anfragen an {by} des Snippets abfangen (z. B. die Auth-Unteranfrage), und jede Anfrage käme durch."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: Location {path} im Server-Teil eines Snippets würde {by} Anfragen wegnehmen, das Snippets hat, die ihr fehlen. Ändere das Snippet oder den Pfad."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Jede Anfrage an diesen Host bekommt 503: Location {path} bekommt die Snippets des Hosts nicht."
+	},
+	"snippets.test-ok": {
+		"defaultMessage": "nginx akzeptiert das Snippet (geprüft in einem Test-Host{count, plural, =0 {} =1 { und in dem Host, der es verwendet} other { und in den # Hosts, die es verwenden}})."
+	},
+	"snippets.unknown": {
+		"defaultMessage": "Eines der gewählten Snippets gibt es nicht (mehr)"
+	},
+	"snippets.unplaced": {
+		"defaultMessage": "Der Location-Teil von {names} kann nicht den ganzen Host abdecken: die erweiterte Konfiguration definiert eigene Locations."
+	},
+	"snippets.unplaced-hosts": {
+		"defaultMessage": "Der Location-Teil kann einen Host, der das Snippet verwendet, nicht abdecken (seine erweiterte Konfiguration definiert eigene Locations): verschiebe sie dort in Custom Locations oder nimm das Snippet zuerst von diesem Host."
+	},
+	"snippets.unplaced-hosts-list": {
+		"defaultMessage": "Der Location-Teil kann {hosts} nicht abdecken (die erweiterte Konfiguration definiert eigene Locations): verschiebe sie dort in Custom Locations oder nimm das Snippet zuerst davon."
+	},
+	"snippets.unplaced-refused": {
+		"defaultMessage": "Der Location-Teil der Snippets des Hosts kann nicht den ganzen Host abdecken: die erweiterte Konfiguration definiert eigene Locations. Verschiebe sie in Custom Locations oder nimm die Snippets vom Host."
+	},
+	"snippets.used-by": {
+		"defaultMessage": "Verwendet von {count} {count, plural, =1 {Proxy Host} other {Proxy Hosts}}. Beim Speichern prüft nginx die Änderung in jedem davon."
 	},
 	"ssl-certificate": {
 		"defaultMessage": "SSL-Zertifikate"

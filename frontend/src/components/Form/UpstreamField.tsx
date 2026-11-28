@@ -206,6 +206,16 @@ export interface LabelPrefill {
 	labelDomains: string[];
 	// npm.domain entries the domain names field would refuse
 	ignoredDomains: string[];
+	// npm.snippets (admins only): the snippets to set, [] clears what an earlier pick set
+	snippets?: string[];
+	// npm.advanced_config (admins only): the advanced config to set, "" clears what an earlier pick set
+	advancedConfig?: string;
+}
+
+/** What earlier picks filled in, so that a later pick may replace it (and only that) */
+export interface LabelPrefillPrevious {
+	snippets?: string[];
+	advancedConfig?: string;
 }
 
 export interface LabelPrefillForm {
@@ -214,7 +224,46 @@ export interface LabelPrefillForm {
 	domainNames?: unknown;
 	// switches the user changed in the form
 	touched: ReadonlySet<string>;
+	// only admins get snippets and advanced config from labels (the API refuses them from anyone else)
+	isAdmin?: boolean;
+	snippets?: unknown;
+	advancedConfig?: string;
 }
+
+/** npm.advanced_config as it may be filled in: the label's text when the server offered it, otherwise "" */
+export const labelAdvancedConfig = (s: UpstreamSuggestion | undefined): string =>
+	s?.advancedConfigStatus === "ok" && typeof s.advancedConfig === "string" ? s.advancedConfig : "";
+
+/**
+ * Snippets and advanced config from npm.snippets / npm.advanced_config, by the rules of the other label fields:
+ * only into free fields (empty, or still holding what an earlier pick filled in, which a container without them
+ * clears again), for admins only.
+ */
+export const labelExtrasFill = (
+	s: UpstreamSuggestion | undefined,
+	form: { snippets?: unknown; advancedConfig?: string },
+	previous: LabelPrefillPrevious = {},
+): { snippets?: string[]; advancedConfig?: string } => {
+	const out: { snippets?: string[]; advancedConfig?: string } = {};
+	const labelSnippets = s?.snippets || [];
+	const current = domainList(form.snippets);
+	const snippetsFromPick =
+		current.length > 0 && !!previous.snippets?.length && current.join(",") === previous.snippets.join(",");
+	if (labelSnippets.length && (!current.length || snippetsFromPick)) {
+		out.snippets = [...labelSnippets];
+	} else if (snippetsFromPick) {
+		out.snippets = [];
+	}
+	const text = labelAdvancedConfig(s);
+	const config = `${form.advancedConfig ?? ""}`;
+	const configFromPick = !!previous.advancedConfig && config === previous.advancedConfig;
+	if (text && (!config.trim() || configFromPick)) {
+		out.advancedConfig = text;
+	} else if (configFromPick) {
+		out.advancedConfig = "";
+	}
+	return out;
+};
 
 const domainList = (v: unknown): string[] => (Array.isArray(v) ? v.map((d) => `${d}`.trim()).filter(Boolean) : []);
 const sameDomains = (a: string[], b: string[]) => {
@@ -235,6 +284,7 @@ export const labelPrefill = (
 	s: UpstreamSuggestion | undefined,
 	form: LabelPrefillForm,
 	previousDomains: string[] = [],
+	previous: LabelPrefillPrevious = {},
 ): LabelPrefill => {
 	const none: LabelPrefill = { toggles: {}, existingHost: null, labelDomains: [], ignoredDomains: [] };
 	if (!form.isNew) return none;
@@ -259,17 +309,85 @@ export const labelPrefill = (
 		if (!form.touched.has(key)) result.toggles[key] = !!s?.[key];
 	}
 	result.http2Support = !!s?.http2Support;
+	if (form.isAdmin) {
+		// a location container's snippets and config are its location's (see locationFromCandidate)
+		Object.assign(result, labelExtrasFill(isLocationContainer(s) ? undefined : s, form, previous));
+	}
 	return result;
 };
 
 /** `labelPrefill` that remembers the domains it filled in, so a later pick may replace them */
 export function useLabelPrefill() {
 	const previous = useRef<string[]>([]);
+	const previousExtras = useRef<LabelPrefillPrevious>({});
 	return useCallback((s: UpstreamSuggestion | undefined, form: LabelPrefillForm) => {
-		const result = labelPrefill(s, form, previous.current);
+		const result = labelPrefill(s, form, previous.current, previousExtras.current);
 		if (result.domainNames) previous.current = result.domainNames;
+		if (result.snippets) previousExtras.current.snippets = result.snippets;
+		if (typeof result.advancedConfig === "string") previousExtras.current.advancedConfig = result.advancedConfig;
 		return result;
 	}, []);
+}
+
+/** The reason a label's advanced config was not offered, worded for the hint */
+const ADVANCED_STATUS_KEYS: Record<string, string> = {
+	disabled: "docker-labels.advanced-config.disabled",
+	admin_only: "docker-labels.advanced-config.admin-only",
+	too_long: "docker-labels.advanced-config.too-long",
+	unbalanced_braces: "docker-labels.advanced-config.unbalanced-braces",
+	invalid: "docker-labels.advanced-config.invalid",
+	not_allowed: "docker-labels.advanced-config.not-allowed",
+};
+
+/**
+ * After a labelled container was picked: npm.snippets names that were left out (unknown or invalid; admins), that
+ * only an admin can add snippets (the others), and why npm.advanced_config was not offered.
+ */
+export function LabelExtrasHint({ suggestion }: { suggestion?: UpstreamSuggestion | null }) {
+	if (!suggestion) return null;
+	const ignored = suggestion.ignoredSnippets || [];
+	const status = suggestion.advancedConfigStatus;
+	const statusKey = status && status !== "ok" ? ADVANCED_STATUS_KEYS[status] : undefined;
+	if (!ignored.length && !suggestion.snippetsAdminOnly && !statusKey) return null;
+	return (
+		<div className="small text-warning text-break mt-n2 mb-3" data-testid="label-extras-hint">
+			{ignored.length ? (
+				<div data-testid="ignored-snippets">
+					<T id="docker-labels.snippets-ignored" data={{ names: formatValueList(ignored) }} />
+				</div>
+			) : null}
+			{suggestion.snippetsAdminOnly ? (
+				<div data-testid="snippets-admin-only">
+					<T id="docker-labels.snippets-admin-only" />
+				</div>
+			) : null}
+			{statusKey ? (
+				<div data-testid="advanced-config-ignored">
+					<T
+						id="docker-labels.advanced-config-ignored"
+						data={{
+							reason: intl.formatMessage(
+								{ id: statusKey },
+								{ directive: suggestion.advancedConfigDirective || "?" },
+							),
+						}}
+					/>
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+/**
+ * Shown while the advanced config holds the text a container's npm.advanced_config label filled in: it is nginx
+ * config from whoever set up that container, nothing is saved until the form is saved.
+ */
+export function LabelConfigBanner({ host }: { host: string }) {
+	return (
+		<div className="alert alert-warning py-2 mb-3" role="alert" data-testid="label-config-banner">
+			<T id="docker-labels.advanced-config-banner" data={{ name: host }} />
+		</div>
+	);
 }
 
 interface LabelHintProps {

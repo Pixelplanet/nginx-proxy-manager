@@ -18,6 +18,8 @@ import {
 	HasPermission,
 	HostConfigTestResult,
 	isLocationContainer,
+	LabelConfigBanner,
+	LabelExtrasHint,
 	type LabelPrefill,
 	LabelPrefillHint,
 	Loading,
@@ -28,6 +30,7 @@ import {
 	NginxConfigField,
 	NginxErrorMessage,
 	SaveWarning,
+	SnippetsField,
 	SSLCertificateField,
 	SSLOptionsFields,
 	TestConfigButton,
@@ -121,7 +124,13 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 		candidate: UpstreamCandidate;
 	} | null>(null);
 	// A location to add on the Custom Locations tab (a picked container with npm.path, added as a location instead)
-	const [locationAdd, setLocationAdd] = useState<{ seq: number; location: ProxyLocation } | null>(null);
+	const [locationAdd, setLocationAdd] = useState<{
+		seq: number;
+		location: ProxyLocation;
+		candidate?: UpstreamCandidate;
+	} | null>(null);
+	// The advanced config a picked container's npm.advanced_config label filled in, for the warning banner
+	const [labelConfig, setLabelConfig] = useState<{ host: string; text: string } | null>(null);
 	// A picked container's npm.http2 label, applied once a certificate is picked
 	const [http2Wish, setHttp2Wish] = useState(false);
 	const configTest = useHostConfigTest("proxy-hosts");
@@ -213,10 +222,14 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 			isNew,
 			domainNames: form.values.domainNames,
 			touched: touchedToggles.current,
+			isAdmin,
+			snippets: form.values.snippets,
+			advancedConfig: form.values.advancedConfig,
 		});
 		if (labels.domainNames) {
 			form.setFieldValue("domainNames", labels.domainNames);
 		}
+		applyLabelExtras(form, labels, candidate.host);
 		for (const [key, value] of Object.entries(labels.toggles)) {
 			if (form.values[key] !== value) {
 				form.setFieldValue(key, value);
@@ -237,10 +250,25 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 		setLabelPick(candidate.suggestion ? { host: candidate.host, prefill: labels, candidate } : null);
 	};
 
+	// npm.snippets / npm.advanced_config of a picked container (admins, new hosts, free fields only: see labelPrefill)
+	const applyLabelExtras = (form: any, labels: LabelPrefill, host: string) => {
+		if (labels.snippets) {
+			form.setFieldValue("snippets", labels.snippets);
+		}
+		if (typeof labels.advancedConfig === "string") {
+			form.setFieldValue("advancedConfig", labels.advancedConfig);
+			setLabelConfig(labels.advancedConfig ? { host, text: labels.advancedConfig } : null);
+		}
+	};
+
 	// A container with npm.path picked as the forward host: add it as a custom location instead, and undo what
 	// the pick filled into the forward host fields (only while they still hold it)
 	const addAsLocation = (form: any, candidate: UpstreamCandidate) => {
-		setLocationAdd((prev) => ({ seq: (prev?.seq ?? 0) + 1, location: locationFromCandidate(candidate) }));
+		setLocationAdd((prev) => ({
+			seq: (prev?.seq ?? 0) + 1,
+			location: locationFromCandidate(candidate),
+			candidate,
+		}));
 		const picked = candidatePrefill(candidate);
 		if (form.values.forwardHost === candidate.host) {
 			form.setFieldValue("forwardHost", form.initialValues.forwardHost || "");
@@ -257,10 +285,14 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 			isNew,
 			domainNames: form.values.domainNames,
 			touched: touchedToggles.current,
+			isAdmin,
+			snippets: form.values.snippets,
+			advancedConfig: form.values.advancedConfig,
 		});
 		if (labels.domainNames) {
 			form.setFieldValue("domainNames", labels.domainNames);
 		}
+		applyLabelExtras(form, labels, candidate.host);
 		for (const [key, value] of Object.entries(labels.toggles)) {
 			if (form.values[key] !== value) {
 				form.setFieldValue(key, value);
@@ -284,6 +316,9 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 		if (!isAdmin) {
 			delete payload.advanced_config;
 			delete payload.advancedConfig;
+			// Snippets too: left out, the stored ones are kept. A location's snippets are sent as loaded, like its
+			// advanced config (the backend refuses any change from a user who isn't an admin)
+			delete payload.snippets;
 			// Location advanced configs are sent as-is. Non-admins can't edit them (the editor is
 			// hidden), so each one is still the admin-written value and moves with its location
 			// when the path is renamed; the backend matches them by value. Looking them up by
@@ -339,6 +374,7 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 					// A requested certificate ("new") now exists: saving again must not request another one.
 					// The saved values become the new baseline, so closing now doesn't ask about unsaved changes.
 					resetForm({ values: { ...values, certificateId: result.certificateId || 0 } });
+					setLabelConfig(null);
 					setSavedMeta(result.meta);
 					if (getProblemLocations(result.meta).length) {
 						setActiveTab("locations");
@@ -395,6 +431,7 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 							hstsEnabled: data?.hstsEnabled || false,
 							hstsSubdomains: data?.hstsSubdomains || false,
 							trustForwardedProto: data?.trustForwardedProto || false,
+							snippets: data?.snippets || [],
 							// Advanced tab
 							advancedConfig: data?.advancedConfig || "",
 							meta: data?.meta || {},
@@ -472,6 +509,12 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 													}
 													onOpen={(existing) => openExisting(form, existing)}
 												/>
+												{labelPick && labelPick.host === form.values.forwardHost ? (
+													<LabelExtrasHint suggestion={labelPick.candidate.suggestion} />
+												) : null}
+												{labelConfig && form.values.advancedConfig === labelConfig.text ? (
+													<LabelConfigBanner host={labelConfig.host} />
+												) : null}
 												<LocationSuggestionsPointer onShow={() => setActiveTab("locations")} />
 												<div className="row">
 													<div className="col-sm-3 col-md-3 col-lg-2">
@@ -592,6 +635,7 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 													/>
 												) : null}
 												<AccessField />
+												<SnippetsField isAdmin={!!isAdmin} status={(savedMeta ?? data?.meta)?.nginxSnippets} />
 												<div className="my-3">
 													<h4 className="py-2">
 														<T id="options" />
@@ -696,6 +740,7 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 													}
 													highlightIndex={highlightIndex}
 													allowAdvanced={!!isAdmin}
+													allowSnippets={!!isAdmin}
 													readOnly={isSubmitting}
 													suggestLocations
 													addRequest={locationAdd}
@@ -724,6 +769,11 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 													role="tabpanel"
 													aria-labelledby="tab-link-advanced"
 												>
+													{labelConfig && form.values.advancedConfig === labelConfig.text ? (
+														<div className="mt-3">
+															<LabelConfigBanner host={labelConfig.host} />
+														</div>
+													) : null}
 													<NginxConfigField />
 												</div>
 											)}

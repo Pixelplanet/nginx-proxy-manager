@@ -5,17 +5,29 @@ import type { ProxyLocation, UpstreamCandidate } from "src/api/backend";
 import { useUpstreamCandidates } from "src/hooks";
 import { intl, T } from "src/locale";
 import { locationDuplicateKey, locationHostPart, normaliseLocationPath } from "src/modules/HostStatus";
-import { candidatePrefill, isLocationContainer } from "./UpstreamField";
+import {
+	candidatePrefill,
+	isLocationContainer,
+	type LabelPrefillPrevious,
+	labelAdvancedConfig,
+	labelExtrasFill,
+} from "./UpstreamField";
 
 // Containers with an npm.path label (see isLocationContainer): custom locations of the host that serves their
 // npm.domain names, e.g. an API under /api/ of its frontend's domain.
 
-/** The custom location a container's labels describe: its path, host (with npm.forward_path), port and scheme */
+/**
+ * The custom location a container's labels describe: its path, host (with npm.forward_path), port and scheme, and
+ * (offered to admins only) its npm.snippets and npm.advanced_config
+ */
 export const locationFromCandidate = (c: UpstreamCandidate): ProxyLocation => {
 	const prefill = candidatePrefill(c);
+	const snippets = c.suggestion?.snippets || [];
 	return {
 		path: c.suggestion?.locationPath || "",
-		advancedConfig: "",
+		advancedConfig: labelAdvancedConfig(c.suggestion),
+		// only when the label names some: a location without the field keeps what the API has
+		...(snippets.length ? { snippets: [...snippets] } : {}),
 		forwardScheme: prefill.scheme || "http",
 		forwardHost: `${c.host}${c.suggestion?.locationForwardPath || ""}`,
 		// no known port: empty, a validation error until filled in
@@ -94,7 +106,7 @@ export const suggestionTarget = (location: ProxyLocation) => {
 
 interface PanelProps {
 	suggestions: LocationSuggestion[];
-	onAdd: (location: ProxyLocation) => void;
+	onAdd: (location: ProxyLocation, candidate: UpstreamCandidate) => void;
 	disabled?: boolean;
 }
 
@@ -130,7 +142,7 @@ export function LocationSuggestionsPanel({ suggestions, onAdd, disabled }: Panel
 							type="button"
 							className="btn btn-sm"
 							disabled={disabled}
-							onClick={() => onAdd(location)}
+							onClick={() => onAdd(location, candidate)}
 							aria-label={intl.formatMessage(
 								{ id: "location.suggestions.add-label" },
 								{ path: location.path, target: suggestionTarget(location) },
@@ -241,5 +253,22 @@ export const locationPickFill = (
 		changes.forwardHost = `${c.host}${free ? forwardPath : oldPath}`;
 		if (free) picked.forwardPath = forwardPath;
 	}
+	return { changes, picked };
+};
+
+/**
+ * The snippets and advanced config a container with npm.path fills into a location card it is picked in (admins
+ * only), into free fields only: see labelExtrasFill(). A container without npm.path is no location: it only
+ * clears what an earlier pick filled in.
+ */
+export const locationLabelFill = (
+	c: UpstreamCandidate,
+	before: { snippets?: string[]; advancedConfig?: string },
+	previous: LabelPrefillPrevious = {},
+): { changes: { snippets?: string[]; advancedConfig?: string }; picked: LabelPrefillPrevious } => {
+	const changes = labelExtrasFill(isLocationContainer(c.suggestion) ? c.suggestion : undefined, before, previous);
+	const picked: LabelPrefillPrevious = { ...previous };
+	if (changes.snippets) picked.snippets = changes.snippets;
+	if (typeof changes.advancedConfig === "string") picked.advancedConfig = changes.advancedConfig;
 	return { changes, picked };
 };

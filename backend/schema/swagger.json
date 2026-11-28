@@ -49,6 +49,10 @@
 			"description": "Endpoints related to Redirection Hosts"
 		},
 		{
+			"name": "snippets",
+			"description": "Endpoints related to Nginx Snippets (admin only)"
+		},
+		{
 			"name": "streams",
 			"description": "Endpoints related to Streams"
 		},
@@ -269,6 +273,30 @@
 		"/nginx/regenerate": {
 			"post": {
 				"$ref": "./paths/nginx/regenerate/post.json"
+			}
+		},
+		"/nginx/snippets": {
+			"get": {
+				"$ref": "./paths/nginx/snippets/get.json"
+			},
+			"post": {
+				"$ref": "./paths/nginx/snippets/post.json"
+			}
+		},
+		"/nginx/snippets/test": {
+			"post": {
+				"$ref": "./paths/nginx/snippets/test/post.json"
+			}
+		},
+		"/nginx/snippets/{snippetID}": {
+			"get": {
+				"$ref": "./paths/nginx/snippets/snippetID/get.json"
+			},
+			"put": {
+				"$ref": "./paths/nginx/snippets/snippetID/put.json"
+			},
+			"delete": {
+				"$ref": "./paths/nginx/snippets/snippetID/delete.json"
 			}
 		},
 		"/nginx/streams": {

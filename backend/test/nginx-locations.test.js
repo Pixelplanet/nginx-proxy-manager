@@ -184,6 +184,19 @@ describe("preflightLocation", () => {
 		});
 	});
 
+	it("quarantines a location whose snippets are missing (a 503 stub), unless it is disabled", () => {
+		const loc = { ...base, path: "/admin", npm_missing_snippets: ["authelia", "sso"] };
+		assert.deepEqual(preflightLocation(prepareLocation(loc)), {
+			status: "quarantined",
+			code: "missing_snippet",
+			params: { names: "authelia, sso" },
+			message: MESSAGES.missingSnippet("authelia, sso"),
+		});
+		assert.match(MESSAGES.missingSnippet("authelia"), /^Not served \(503\): it uses the snippet authelia/);
+		assert.equal(preflightLocation(prepareLocation({ ...loc, enabled: false })).status, "disabled");
+		assert.equal(preflightLocation(prepareLocation({ ...loc, npm_missing_snippets: [] })), null);
+	});
+
 	it("quarantines regex and named locations with a literal forward path, nginx -t rejects that URI", () => {
 		const res = preflightLocation(prepareLocation({ ...base, path: "~ ^/x", forward_path: "/y" }));
 		assert.deepEqual(res, {

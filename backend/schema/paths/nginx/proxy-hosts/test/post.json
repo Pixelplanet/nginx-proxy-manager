@@ -86,6 +86,9 @@
 						},
 						"locations": {
 							"$ref": "../../../../components/proxy-host-object.json#/properties/locations"
+						},
+						"snippets": {
+							"$ref": "../../../../components/proxy-host-object.json#/properties/snippets"
 						}
 					}
 				},

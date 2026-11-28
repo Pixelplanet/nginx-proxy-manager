@@ -39,6 +39,11 @@ class ProxyHost extends Model {
 			this.meta = {};
 		}
 
+		// Default for snippets
+		if (typeof this.snippets === "undefined") {
+			this.snippets = [];
+		}
+
 		this.domain_names.sort();
 	}
 
@@ -53,6 +58,10 @@ class ProxyHost extends Model {
 
 	$parseDatabaseJson(json) {
 		const thisJson = super.$parseDatabaseJson(json);
+		// hosts saved before snippets existed, see migrations/20261128120000_nginx_snippets.js
+		if (Object.hasOwn(thisJson, "snippets") && !Array.isArray(thisJson.snippets)) {
+			thisJson.snippets = [];
+		}
 		return convertIntFieldsToBool(thisJson, boolFields);
 	}
 
@@ -70,7 +79,7 @@ class ProxyHost extends Model {
 	}
 
 	static get jsonAttributes() {
-		return ["domain_names", "meta", "locations"];
+		return ["domain_names", "meta", "locations", "snippets"];
 	}
 
 	static get defaultAllowGraph() {

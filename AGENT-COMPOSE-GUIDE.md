@@ -40,6 +40,8 @@ All labels are optional. Values are strings in YAML, so quote them.
 | `npm.http2` | boolean | Turns on *HTTP/2 Support* once the user picks a certificate (HTTP/2 needs one). |
 | `npm.path` | Custom location path, e.g. `"/api/"` | The container is a **custom location** of the host for its `npm.domain`, not a host of its own: NPM offers it as a ready-made location on that host (*Custom Locations* tab, "Add"), and picking it in a location card fills the path. Its domains are never filled into *Domain Names* and never count as "domain in use". Checked like the location path field (no spaces, `;`, `{`, `}`, quotes or `#`; modifiers like `^~ /static/` are allowed); an invalid value is dropped and shown under the container. |
 | `npm.forward_path` | Path sent to the container, e.g. `"/"` | Only with `npm.path`. `"/"` strips the location path (`/api/orders` arrives as `/orders`); leave it out to pass the request path unchanged (`/api/orders` arrives as `/api/orders`). |
+| `npm.snippets` | Snippet names, separated by commas and/or spaces, e.g. `"authelia"` | Fills the host's *Snippets* (for a container with `npm.path`: the custom location's) when an **admin** picks it on a new host. A snippet is named nginx config (e.g. SSO through Authelia/Authentik) that an NPM admin creates under *Hosts > Snippets*; **the label only names it, it must already exist in NPM**. Unknown or invalid names are shown as "ignored". Users who aren't admins get a hint that an admin has to add the snippets. |
+| `npm.advanced_config` | Raw nginx config | **Off unless the NPM server sets `NPM_LABEL_ADVANCED_CONFIG=true`** (default off). Then an admin who picks the container gets it pre-filled into the host's (or, with `npm.path`, the location's) *Advanced* config if that is empty, with a "review before saving" banner. Limited to an **allowlist** of plain statements (`name value;`, no blocks such as `location` or `if`): `proxy_hide_header`, `proxy_pass_header`, `add_header`, `more_set_headers`, `more_clear_headers`, `client_max_body_size`, `client_body_buffer_size`, `proxy_buffering`, `proxy_request_buffering`, `proxy_buffer_size`, `proxy_buffers`, `proxy_busy_buffers_size`, `proxy_read_timeout`, `proxy_send_timeout`, `proxy_connect_timeout`, `proxy_http_version`, `proxy_ssl_server_name`, `proxy_redirect`, `proxy_cookie_path`, `proxy_cookie_domain`, `proxy_cookie_flags`, `sub_filter`, `sub_filter_once`, `sub_filter_types`, `gzip`, `gzip_types`, `expires`. Anything else (files/paths, `alias`/`root`, `include`, `proxy_pass`, `auth_request`, WebDAV, Lua, ...) and anything over 16 KiB is refused, also request headers to the app (`proxy_set_header`, `more_set_input_headers`, `more_clear_input_headers`: an SSO snippet sets `Remote-User` etc., a label could add its own value); the first refused directive is shown under the container. SSO and everything else go through snippets (`npm.snippets`). |
 | `npm.hide` | boolean | Never suggest this container. It is also left out of the network DNS discovery, as long as Docker discovery works (DNS discovery alone can't read labels). Use it for databases, caches, the socket proxy and other internal services. |
 
 Booleans accept `true`/`false`, `yes`/`no`, `on`/`off` and `1`/`0` (any case). Anything else counts as
@@ -70,6 +72,30 @@ unset.
    it out if its routes already start with the prefix, e.g. `/api/...`). Never give the API its own domain
    just to make it discoverable, and never set `npm.path: "/"` (that is the proxy host itself). Check the
    app's base path before choosing: a backend mounted at `/api` in its own code needs the prefix kept.
+10. **Apps behind SSO: use `npm.snippets`, not `npm.advanced_config`.** Ask the NPM admin which snippet
+    names exist (e.g. `authelia`) and name them in `npm.snippets`. Don't invent snippet names and don't
+    copy auth config into `npm.advanced_config`: it is usually switched off, never applied without an
+    admin's review, and a shared snippet keeps every app on the same, tested auth setup. To protect only a
+    part of an app (e.g. `/admin`), put that part in its own container with `npm.path` and `npm.snippets`,
+    or ask the admin to put the snippet on that custom location.
+    NPM fails closed: a host whose snippet no longer exists answers every request with 503 (a custom
+    location with a missing snippet answers 503 on its own), so a removed snippet never exposes the app
+    without its login; the host shows an error until an admin restores the snippet or takes it off. A
+    host's snippets cover the whole host (every custom location and the cached assets too), so anything
+    on that host is behind the login; an app part that must stay public (e.g. a token API) needs its own
+    host, or the snippet on the protected custom locations only. Locations written into the host's
+    advanced config can't be covered: NPM refuses host snippets there (use custom locations instead).
+11. **The app behind SSO trusts the `Remote-User` header** (or whatever the snippet sets). Snippets protect
+    the paths of the host they are on, **not the app**: any other proxy host that forwards to the same
+    container (also one a non-admin NPM user creates, or one you add for an API or a second domain) has no
+    login and forwards a client-sent `Remote-User: admin` unchanged. So:
+    - make the app reachable only through NPM: no `ports:`, and put it on a network only NPM and the app
+      share (not a big shared network other containers sit on, they could send the header directly);
+    - give it exactly one proxy host (the one with the snippet); don't label a second domain or path for it
+      without the snippet. If another host must reach it, ask the NPM admin to clear the header there
+      (a snippet with the location part `proxy_set_header Remote-User "";`, one line per header the app
+      trusts, or the same line in that host's advanced config);
+    - if the app has a trusted-proxy or shared-secret setting for the header, use it.
 
 ## Example
 
@@ -177,6 +203,55 @@ The user creates the proxy host by picking `landing` (or `shop-web`); the *Custo
 offers `/api/ → http://donations:3000/` (or `/api/ → http://shop-api:5000`) with an *Add* button. Picking
 the API container as the main forward host still works but shows a hint to add it as a location instead.
 
+### Example: an app behind SSO (Authelia)
+
+An NPM admin has created a snippet named `authelia` once (*Hosts > Snippets*; see
+<https://github.com/Pixelplanet/nginx-proxy-manager/blob/fork/extras/docs/src/advanced-config/snippets.md>).
+Its server part holds the internal location the auth check goes to (`location ^~ /internal/authelia/authz`:
+NPM only accepts `^~`, `=` or named locations there, a plain prefix one could be caught by a regex location of
+the host), its location part the `auth_request` lines: unauthenticated requests are redirected to the Authelia portal, authenticated ones reach the app
+with `Remote-User` / `Remote-Groups` set by Authelia (a client-sent `Remote-User` is overwritten on this host
+only: see rule 11, the wiki must not be reachable any other way).
+
+```yaml
+services:
+  authelia:                    # the auth portal itself: its own proxy host, no snippet on it
+    image: authelia/authelia:4.38
+    container_name: authelia
+    restart: unless-stopped
+    volumes:
+      - ./authelia:/config
+    networks: [proxy]          # the snippet reaches it as http://authelia:9091
+    labels:
+      npm.domain: "auth.example.com"
+      npm.port: "9091"
+
+  wiki:
+    image: requarks/wiki:2
+    container_name: wiki
+    restart: unless-stopped
+    networks: [proxy, wiki-db]
+    labels:
+      npm.domain: "wiki.example.com"
+      npm.port: "3000"
+      npm.websocket: "true"
+      npm.snippets: "authelia"   # must exist in NPM; an admin picks the container, NPM fills it in
+
+  wiki-db:
+    image: postgres:16
+    networks: [wiki-db]          # not on the proxy network: not discoverable at all
+
+networks:
+  proxy:
+    external: true
+  wiki-db: {}
+```
+
+The admin opens *Add Proxy Host*, picks `wiki` in *Forward Hostname / IP*: domain, port, websockets and the
+snippet `authelia` are filled in, then saves (and requests a certificate). If the form says the snippet is
+"ignored", it doesn't exist in NPM yet (or the name is misspelled). If a non-admin picks the container, the
+form says an admin has to add the snippets.
+
 ## The NPM side (only once per server)
 
 Docker discovery needs read access to the Docker API through a socket proxy. Don't mount
@@ -192,6 +267,7 @@ services:
     environment:
       NPM_DOCKER_DISCOVERY: "true"
       DOCKER_HOST: "tcp://socket-proxy:2375"
+      # NPM_LABEL_ADVANCED_CONFIG: "true"   # only if npm.advanced_config labels should be offered to admins
     volumes:
       - ./data:/data
       - ./letsencrypt:/etc/letsencrypt
@@ -231,6 +307,17 @@ networks:
 - If the domain is not filled: another host already uses it (the option shows "domain in use"), or the
   name was invalid (shown as "ignored"). A container with `npm.path` never fills the domain: it belongs
   to the host of that domain as a custom location.
+- If a snippet isn't filled in: the picker wasn't an admin, the host isn't new (or its snippets weren't empty),
+  or the name doesn't exist in NPM (shown as "ignored").
+- If a host with snippets answers 503 for every request (status *Error*, "Not served (503)"): one of its
+  snippets doesn't exist any more (or its location part can't cover the host, because the host's advanced
+  config defines locations of its own, or its server part still has a location without `^~` or `=` from
+  before NPM refused that: the admin changes it to `^~`). Ask the admin to create it again
+  or take it off the host; NPM never serves the app without it. Only one path answers 503: the snippet
+  of that custom location is missing.
+- If `npm.advanced_config` isn't filled in: the server doesn't set `NPM_LABEL_ADVANCED_CONFIG=true`, the
+  advanced config wasn't empty, or the text was refused (the reason, e.g. the first directive that isn't on
+  the allowlist, is shown under the container). Keep the label to response headers, timeouts, body size and the like.
 - If a path container isn't offered on the *Custom Locations* tab: its `npm.domain` doesn't match one of
   the host's domain names exactly, the host already has a location with that path, or `npm.path` was
   invalid (shown under the container in the picker).

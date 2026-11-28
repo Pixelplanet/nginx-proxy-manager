@@ -69,7 +69,9 @@ const internalProxyHost = {
 
 				internalHost.assertAdvancedConfigAllowed(access, thisData);
 
-				return proxyHostModel.query().insertAndFetch(thisData).then(utils.omitRow(omissions()));
+				return internalHost
+					.assertSnippetsExist(thisData, undefined, { admin: !!access.isAdmin?.() })
+					.then(() => proxyHostModel.query().insertAndFetch(thisData).then(utils.omitRow(omissions())));
 			})
 			.then((row) => {
 				createdId = row.id;
@@ -155,6 +157,7 @@ const internalProxyHost = {
 		let thisData = internalHost.sanitiseInput(data);
 		const createCertificate = thisData.certificate_id === "new";
 		let newCertificateId = null;
+		let requestedUnchecked = null;
 
 		if (createCertificate) {
 			delete thisData.certificate_id;
@@ -194,9 +197,15 @@ const internalProxyHost = {
 					);
 				}
 
+				// the request as it came, for the checks against the row under the lock (see the patch below)
+				requestedUnchecked = _.cloneDeep(thisData);
 				// Before anything is configured or a certificate is requested
 				internalHost.assertAdvancedConfigAllowed(access, thisData, row);
-
+				return internalHost
+					.assertSnippetsExist(thisData, row, { admin: !!access.isAdmin?.() })
+					.then(() => row);
+			})
+			.then((row) => {
 				if (createCertificate) {
 					// Check that nginx accepts the rest of the update before the certificate is requested
 					return internalProxyHost
@@ -241,9 +250,20 @@ const internalProxyHost = {
 					id: thisData.id,
 					// merged with the row as it is under the lock, not the one read above (before the certificate
 					// request): a disable or another change in between must not be undone
-					patch: (current) => {
+					// The checks of advanced config, snippets and locations ran against the row read before; another
+					// save may have changed it since (eg. an admin added a snippet): they run again against the row
+					// under the lock, on the request as it came (omitted values are filled in from that row)
+					patch: async (current) => {
+						const checked = _.cloneDeep(requestedUnchecked);
+						if (typeof requested.certificate_id !== "undefined") {
+							checked.certificate_id = requested.certificate_id;
+						}
+						internalHost.assertAdvancedConfigAllowed(access, checked, current);
+						await internalHost.assertSnippetsExist(checked, current, {
+							admin: !!access.isAdmin?.(),
+						});
 						thisData = internalHost.cleanSslHstsData(
-							_.assign({}, { domain_names: current.domain_names }, requested),
+							_.assign({}, { domain_names: current.domain_names }, checked),
 							current,
 						);
 						return thisData;

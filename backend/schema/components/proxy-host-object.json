@@ -93,6 +93,70 @@
 					"type": "string",
 					"description": "Server-owned. ISO timestamp of the last nginx configuration"
 				},
+				"nginx_snippets": {
+					"type": ["object", "null"],
+					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet), unplaced (location parts of the host's snippets that can't cover the host because its advanced config defines locations of its own), refused (snippets of the host or an enabled custom location whose server part defines a location without the modifier ^~ or = or a name, which a regex location could catch; saved before this was refused, or a file the part includes changed since; none of their files are included), blocked (the host's own missing and unplaced names, every refused one and those of asset_cache, advanced_config and server_part conflicts: while not empty every request to the host gets a 503; a custom location with a missing snippet is quarantined with code missing_snippet instead) and shadowed (locations that would serve requests without the snippets that protect them, paths read as nginx reads them: reason server_location: path catches the requests to the snippet location by, it is left out; location: path takes requests from the location by, which has snippets path doesn't have, it is quarantined with code snippet_conflict; asset_cache: the host's asset cache location takes requests from by, the host is blocked; unprotected: path doesn't get the host's snippets, the host is blocked; advanced_config / server_part: a location of the host's advanced config or of a snippet's server part (path) takes requests from the location by or catches the snippet location by, the host is blocked; acme_challenge: a custom location path within by (/.well-known/acme-challenge/, served without auth for certificate renewals), it is quarantined with code snippet_conflict)",
+					"properties": {
+						"applied": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"missing": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"unplaced": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"refused": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"blocked": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"shadowed": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": ["path", "by", "reason"],
+								"properties": {
+									"path": {
+										"type": "string"
+									},
+									"by": {
+										"type": "string"
+									},
+									"reason": {
+										"type": "string",
+										"enum": [
+											"server_location",
+											"location",
+											"asset_cache",
+											"unprotected",
+											"advanced_config",
+											"server_part",
+											"acme_challenge"
+										]
+									}
+								}
+							}
+						}
+					}
+				},
 				"nginx_locations": {
 					"type": "array",
 					"description": "Server-owned. One entry per custom location, in the same order as locations",
@@ -127,15 +191,23 @@
 									"unresolved",
 									"rejected",
 									"omitted",
+									"missing_snippet",
+									"snippet_conflict",
 									null
 								]
 							},
 							"params": {
 								"type": ["object", "null"],
-								"description": "Values for the code: host (unresolved), detail (rejected, omitted: nginx's error)",
+								"description": "Values for the code: host (unresolved), detail (rejected, omitted: nginx's error), names (missing_snippet: the missing snippets, comma separated), path (snippet_conflict: the location, or the snippet location, it would take requests from)",
 								"additionalProperties": false,
 								"properties": {
 									"host": {
+										"type": "string"
+									},
+									"path": {
+										"type": "string"
+									},
+									"names": {
 										"type": "string"
 									},
 									"detail": {
@@ -211,6 +283,10 @@
 						"type": "boolean",
 						"description": "When false the location is kept but not rendered. Missing means true",
 						"example": true
+					},
+					"snippets": {
+						"description": "Names of nginx snippets for this location: their location part in it, their server part at server level. Only admins may change it; for anyone else a location with snippets can't be deleted, renamed (`/x` and `^~ /x` are the same location, `/x/` is another one) or disabled, and no location that takes requests away from it can be added",
+						"$ref": "#/properties/snippets"
 					}
 				}
 			},
@@ -223,6 +299,17 @@
 					"access_list_id": 0
 				}
 			]
+		},
+		"snippets": {
+			"type": "array",
+			"description": "Names of nginx snippets (see /nginx/snippets) for the host: their server part at server level, their location part in every location of the host (the main location, every custom location and the cached-asset locations). Only admins may change it",
+			"maxItems": 20,
+			"uniqueItems": true,
+			"items": {
+				"type": "string",
+				"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+			},
+			"example": ["authelia"]
 		},
 		"hsts_enabled": {
 			"$ref": "../common.json#/properties/hsts_enabled"

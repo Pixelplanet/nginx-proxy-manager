@@ -3,8 +3,19 @@ import errs from "../lib/error.js";
 import { castJsonIfNeed } from "../lib/helpers.js";
 import { findForbiddenFileDirective } from "../lib/nginx-advanced.js";
 import { findDuplicatePath, matchSavedLocations } from "../lib/nginx-locations.js";
+import {
+	checkLocationAccessListChange,
+	checkLocationSnippetChange,
+	checkServerLocationShadowing,
+	describeSnippetConflict,
+	normaliseSnippetList,
+	sameSnippetList,
+	serverPartLocations,
+	snippetNamesOfHost,
+} from "../lib/nginx-snippets.js";
 import { global as logger } from "../logger.js";
 import deadHostModel from "../models/dead_host.js";
+import nginxSnippetModel from "../models/nginx_snippet.js";
 import proxyHostModel from "../models/proxy_host.js";
 import redirectionHostModel from "../models/redirection_host.js";
 import streamModel from "../models/stream.js";
@@ -27,6 +38,7 @@ const internalHost = {
 	assertAdvancedConfigAllowed: (access, data, row) => {
 		if (!access.isAdmin?.()) {
 			internalHost.assertAdvancedConfigUnchanged(data, row);
+			internalHost.assertSnippetsUnchanged(data, row);
 		}
 		// Only now, for a caller who may send this config: the check reads every directive of it
 		internalHost.assertNoForbiddenFileDirective(data);
@@ -123,6 +135,246 @@ const internalHost = {
 		for (const i of omitted) {
 			const atPath = advAtPath(i);
 			locations[i].advanced_config = atPath && take(atPath) ? atPath : "";
+		}
+	},
+
+	/**
+	 * The snippets of the custom locations, for a user who isn't an admin: see checkLocationSnippetChange() in
+	 * lib/nginx-snippets.js. Locations are matched by the key nginx tells them apart by (`/x` and `^~ /x` are the
+	 * same location, `/x` and `/x/` are not), a location with snippets can't be deleted, renamed or switched off,
+	 * and no new location may take requests away from one. Mutates `locations` (omitted snippets are kept).
+	 *
+	 * @param   {Array}  locations
+	 * @param   {Array}  [existingLocations]
+	 * @throws  {PermissionError}
+	 */
+	assertLocationSnippetsUnchanged: (locations, existingLocations) => {
+		const refused = checkLocationSnippetChange(locations, existingLocations);
+		if (refused) {
+			throw new errs.PermissionError(
+				refused === "shadowed"
+					? "You do not have permission to add a location that takes requests away from a location with snippets"
+					: "You do not have permission to modify snippets",
+			);
+		}
+	},
+
+	/**
+	 * Only admins may put snippets on a host or its custom locations, or take them off (they are trusted nginx
+	 * config, often an auth_request: see lib/nginx-snippets.js). For anyone else the host's snippets must be
+	 * unchanged (or omitted: they are kept), and so must every location's (see assertLocationSnippetsUnchanged()).
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @throws  {PermissionError}
+	 */
+	assertSnippetsUnchanged: (data, row) => {
+		const deny = () => {
+			throw new errs.PermissionError("You do not have permission to modify snippets");
+		};
+		if (!row) {
+			if (normaliseSnippetList(data.snippets).length) {
+				deny();
+			}
+			if (
+				Array.isArray(data.locations) &&
+				data.locations.some((loc) => normaliseSnippetList(loc?.snippets).length)
+			) {
+				deny();
+			}
+			return;
+		}
+		if (typeof data.snippets !== "undefined" && !sameSnippetList(data.snippets, row.snippets)) {
+			deny();
+		}
+		if (Array.isArray(data.locations)) {
+			internalHost.assertLocationSnippetsUnchanged(data.locations, row.locations);
+		}
+		// which access list applies where snippets are is the admin's choice too, see
+		// checkLocationAccessListChange() in lib/nginx-snippets.js
+		const denyList = () => {
+			throw new errs.PermissionError(
+				"You do not have permission to change the access list of a host with snippets",
+			);
+		};
+		const listOf = (value) => Number.parseInt(value ?? 0, 10) || 0;
+		if (
+			snippetNamesOfHost(row).length &&
+			typeof data.access_list_id !== "undefined" &&
+			listOf(data.access_list_id) !== listOf(row.access_list_id)
+		) {
+			denyList();
+		}
+		if (
+			Array.isArray(data.locations) &&
+			checkLocationAccessListChange(data.locations, row.locations, normaliseSnippetList(row.snippets).length > 0)
+		) {
+			denyList();
+		}
+	},
+
+	/**
+	 * Every snippet name a host save adds must exist. Names the host or one of its locations already had are not
+	 * checked again: a snippet removed directly in the database blocks what uses it (503, see
+	 * lib/nginx-snippets.js) until an admin takes it off or creates it again, and must not make the host impossible
+	 * to save. Then the host's snippets must apply somewhere, see assertSnippetsPlaced(). Normalises the lists in
+	 * place.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @param   {Object}  [opts]
+	 * @param   {boolean} [opts.admin]  the caller is an admin, see assertSnippetsPlaced()
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertSnippetsExist: async (data, row, opts = {}) => {
+		await internalHost.assertSnippetsKnown(data, row);
+		await internalHost.assertSnippetsPlaced(data, row, opts);
+		if (!opts.admin) {
+			await internalHost.assertServerLocationsKept(data, row);
+		}
+		await internalHost.assertNoSnippetConflicts(data, row);
+	},
+
+	/**
+	 * A save must not create a location that would serve requests without the snippets that protect them (see
+	 * findSnippetConflicts() in lib/nginx-snippets.js, paths read as nginx reads them). The render would
+	 * quarantine that location or block the host (fail closed); the save is refused instead, so nobody (an admin
+	 * neither) sets that up by accident. Conflicts the host already has are left to the render.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertNoSnippetConflicts: async (data, row) => {
+		const merged = Object.assign({}, row || {}, {
+			advanced_config:
+				typeof data.advanced_config === "string" ? data.advanced_config : row?.advanced_config || "",
+			snippets: typeof data.snippets !== "undefined" ? data.snippets : row?.snippets,
+			locations: Array.isArray(data.locations) ? data.locations : row?.locations || [],
+			caching_enabled:
+				typeof data.caching_enabled !== "undefined" ? data.caching_enabled : row?.caching_enabled || false,
+			npm_snippets_expanded: false,
+		});
+		if (!snippetNamesOfHost(merged).length) {
+			return;
+		}
+		const key = (c) => `${c.reason}\n${c.path}\n${c.by}`;
+		const after = (await internalNginx.withSnippets(merged)).npm_snippets?.shadowed || [];
+		if (!after.length) {
+			return;
+		}
+		const before = row ? ((await internalNginx.withSnippets(row)).npm_snippets?.shadowed || []).map(key) : [];
+		const added = after.filter((c) => !before.includes(key(c)));
+		if (!added.length) {
+			return;
+		}
+		const conflicts = added.map((c) => describeSnippetConflict(c)).join("; ");
+		const err = new errs.ValidationError(
+			`A location would serve requests without the snippets that protect them: ${conflicts}. Give it the same snippets, change its path, turn off Cache Assets for a regex location with snippets, or put the snippet on the host`,
+		);
+		err.message_i18n = "snippets.conflict-refused";
+		throw err;
+	},
+
+	/**
+	 * For a user who isn't an admin: no new custom location may catch the requests that go to a location of the
+	 * server parts of the host's snippets (the auth_request subrequest), see checkServerLocationShadowing() in
+	 * lib/nginx-snippets.js.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @returns {Promise}
+	 * @throws  {PermissionError}
+	 */
+	assertServerLocationsKept: async (data, row) => {
+		if (!row || !Array.isArray(data.locations)) {
+			return;
+		}
+		const names = snippetNamesOfHost({
+			snippets: typeof data.snippets !== "undefined" ? data.snippets : row.snippets,
+			locations: [...data.locations, ...(Array.isArray(row.locations) ? row.locations : [])],
+		});
+		if (!names.length) {
+			return;
+		}
+		const snippets = await internalNginx.loadSnippetMap();
+		const serverLocations = names.flatMap((name) => serverPartLocations(snippets.get(name)?.server_config));
+		if (checkServerLocationShadowing(data.locations, row.locations, serverLocations)) {
+			throw new errs.PermissionError(
+				"You do not have permission to add a location that takes requests away from a location of the host's snippets",
+			);
+		}
+	},
+
+	/**
+	 * The location parts of the host's snippets go into every location of the host. When the host's advanced
+	 * config defines locations of its own they can't be added there (requests to them would bypass the snippets),
+	 * and the host would be blocked (503) when it is rendered: the save is refused instead. For callers who aren't
+	 * admins (they can't change snippets or advanced config) only when the save itself causes it.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @param   {Object}  [opts]
+	 * @param   {boolean} [opts.admin]
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertSnippetsPlaced: async (data, row, opts = {}) => {
+		const merged = {
+			advanced_config:
+				typeof data.advanced_config === "string" ? data.advanced_config : row?.advanced_config || "",
+			snippets: typeof data.snippets !== "undefined" ? data.snippets : row?.snippets,
+			locations: Array.isArray(data.locations) ? data.locations : row?.locations || [],
+		};
+		if (!normaliseSnippetList(merged.snippets).length) {
+			return;
+		}
+		const after = (await internalNginx.withSnippets(merged)).npm_snippets?.unplaced || [];
+		if (!after.length) {
+			return;
+		}
+		const before = row ? (await internalNginx.withSnippets(row)).npm_snippets?.unplaced || [] : [];
+		if (!opts.admin && after.every((name) => before.includes(name))) {
+			return;
+		}
+		const err = new errs.ValidationError(
+			`The location part of the snippet ${after.join(", ")} can't cover the whole host: the advanced configuration defines locations of its own, which would bypass it. Move them to custom locations, or take the snippet off the host`,
+		);
+		err.message_i18n = "snippets.unplaced-refused";
+		throw err;
+	},
+
+	/**
+	 * See assertSnippetsExist()
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertSnippetsKnown: async (data, row) => {
+		const before = new Set(row ? snippetNamesOfHost(row) : []);
+		if (typeof data.snippets !== "undefined") {
+			data.snippets = normaliseSnippetList(data.snippets);
+		}
+		for (const loc of Array.isArray(data.locations) ? data.locations : []) {
+			if (loc && typeof loc.snippets !== "undefined") {
+				loc.snippets = normaliseSnippetList(loc.snippets);
+			}
+		}
+		const added = snippetNamesOfHost(data).filter((name) => !before.has(name));
+		if (!added.length) {
+			return;
+		}
+		const rows = await nginxSnippetModel.query().where("is_deleted", 0).whereIn("name", added);
+		const known = new Set(rows.map((r) => r.name));
+		const unknown = added.filter((name) => !known.has(name));
+		if (unknown.length) {
+			const err = new errs.ValidationError(`Unknown snippet: ${unknown.join(", ")}`);
+			err.message_i18n = "snippets.unknown";
+			throw err;
 		}
 	},
 
@@ -317,7 +569,7 @@ const internalHost = {
 		try {
 			const row = await internalNginx.withLock(async () => {
 				const before = await model.query().where("id", id).first();
-				const values = typeof patch === "function" ? patch(before || {}) : patch;
+				const values = typeof patch === "function" ? await patch(before || {}) : patch;
 				await model.query().where("id", id).patch(values);
 				patched = true;
 				const updated = await fetch();

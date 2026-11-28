@@ -1,0 +1,99 @@
+{
+	"type": "object",
+	"description": "Nginx snippet: named nginx config that proxy hosts and custom locations include. Admin only",
+	"required": [
+		"id",
+		"created_on",
+		"modified_on",
+		"owner_user_id",
+		"name",
+		"description",
+		"server_config",
+		"location_config",
+		"meta",
+		"used_by",
+		"hosts"
+	],
+	"additionalProperties": false,
+	"properties": {
+		"id": {
+			"$ref": "../common.json#/properties/id"
+		},
+		"created_on": {
+			"$ref": "../common.json#/properties/created_on"
+		},
+		"modified_on": {
+			"$ref": "../common.json#/properties/modified_on"
+		},
+		"owner_user_id": {
+			"$ref": "../common.json#/properties/user_id"
+		},
+		"name": {
+			"type": "string",
+			"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+			"description": "Unique among snippets. Lower case letters, digits, _ and -",
+			"example": "authelia"
+		},
+		"description": {
+			"type": "string",
+			"maxLength": 255,
+			"example": "SSO through Authelia"
+		},
+		"server_config": {
+			"type": "string",
+			"maxLength": 65536,
+			"description": "Included at server level of every proxy host that uses the snippet (on the host or one of its custom locations), eg. the internal location the auth_request goes to. Its locations (also in files it includes) must use the modifier ^~ or = or be named (@name): a plain prefix or regex location could be caught by a regex location of the host. At most 65536 bytes of UTF-8 (checked by the server; maxLength only bounds the characters)",
+			"example": "location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}"
+		},
+		"location_config": {
+			"type": "string",
+			"maxLength": 65536,
+			"description": "Included in each proxied location that uses the snippet: every location of the host (main, custom and cached-asset locations) for the host's snippets, a custom location for its own. At most 65536 bytes of UTF-8 (checked by the server; maxLength only bounds the characters)",
+			"example": "auth_request /internal/authelia/authz;\nauth_request_set $user $upstream_http_remote_user;\nproxy_set_header Remote-User $user;\nerror_page 401 =302 https://auth.example.com/?rd=$scheme://$http_host$request_uri;"
+		},
+		"meta": {
+			"type": "object",
+			"example": {}
+		},
+		"used_by": {
+			"type": "integer",
+			"minimum": 0,
+			"description": "Number of proxy hosts that use the snippet",
+			"example": 1
+		},
+		"hosts": {
+			"type": "array",
+			"description": "The proxy hosts that use the snippet",
+			"example": [{ "id": 3, "domain_names": ["app.example.com"], "on_host": true, "locations": ["/admin"] }],
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"id",
+					"domain_names",
+					"on_host",
+					"locations"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"domain_names": {
+						"$ref": "../common.json#/properties/domain_names"
+					},
+					"on_host": {
+						"type": "boolean",
+						"description": "Used by the host itself (every location of the host)"
+					},
+					"locations": {
+						"type": "array",
+						"description": "Paths of the custom locations that use it",
+						"items": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		}
+	}
+}

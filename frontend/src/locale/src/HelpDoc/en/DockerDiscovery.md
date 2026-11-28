@@ -78,6 +78,15 @@ labels:
   `/api/` of its frontend's domain (with `npm.domain` set to that domain)
 - `npm.forward_path`: the path sent to the container: `/` strips the location path, left out
   the request path is passed on unchanged
+- `npm.snippets`: names of snippets for the host (or, with `npm.path`, for its
+  custom location), separated by commas or spaces. Admins only: the snippets must exist in NPM
+- `npm.advanced_config`: nginx config for the host's (or location's) advanced configuration.
+  Only used when the server sets `NPM_LABEL_ADVANCED_CONFIG=true` (off by default), only for
+  admins, at most 16 KiB, and only plain statements of a short list of directives: response headers
+  (`add_header`, `more_set_headers`, `proxy_hide_header`, ...), timeouts, `client_max_body_size`, buffering,
+  `proxy_redirect`, cookies, `sub_filter`, `gzip` and `expires`. No blocks (`location`, `if`), no files or
+  paths, no `proxy_pass` or `auth_request`, and no request headers to the app (`proxy_set_header`,
+  `more_set_input_headers`): an SSO snippet sets those (`Remote-User`). SSO and anything else go in a snippet
 
 Switches take `true` or `false`. Docker reads labels when a container is created, so
 recreate the container after changing them, then refresh the suggestions.
@@ -89,6 +98,18 @@ A container with `npm.path` is a custom location of the host for its `npm.domain
 of its own: its domains are never filled in and never count as "in use". Picked in a custom
 location it fills in the path (when empty) and the forward path. On a host with one of its
 domains, the Custom Locations tab offers it as a ready-made location to add with one click.
+
+Snippets and advanced configuration from labels are only filled in for admins, on a new
+host (or into the custom location of an `npm.path` container), and only when the field is
+still empty. Names that no snippet has are listed as not used; an admin creates snippets on
+the Snippets page (Hosts menu). Advanced configuration from a label is shown with a warning:
+review it before you save, nothing is saved without you.
+
+```yaml
+labels:              # single sign-on through the "authelia" snippet
+  npm.domain: "app.example.com"
+  npm.snippets: "authelia"
+```
 
 ```yaml
 labels:              # the API of app.example.com, served under /api/ without the prefix

@@ -42,7 +42,7 @@ const HOST_TYPES = {
 		hostnameType: "proxy",
 		get: (access, data) => internalProxyHost.get(access, data),
 		expand: ["owner", "certificate", "access_list.[clients,items]"],
-		defaults: { advanced_config: "", locations: [] },
+		defaults: { advanced_config: "", locations: [], snippets: [] },
 	},
 	redirection_host: {
 		model: redirectionHostModel,
@@ -82,11 +82,15 @@ const HOST_TYPES = {
  * @param   {Object|null}  row      the stored host when testing an edit
  * @throws  {PermissionError}
  */
-const checkAdvancedConfigPermission = (access, hostType, input, row) => {
+const checkAdvancedConfigPermission = async (access, hostType, input, row) => {
 	if (hostType === "stream") {
 		return;
 	}
 	internalHost.assertAdvancedConfigAllowed(access, input, row || undefined);
+	if (hostType === "proxy_host") {
+		// the same snippet rules as a save, see internalHost.assertSnippetsUnchanged()
+		await internalHost.assertSnippetsExist(input, row || undefined, { admin: !!access.isAdmin?.() });
+	}
 };
 
 const internalHostTest = {
@@ -204,13 +208,13 @@ const internalHostTest = {
 		let host;
 		if (id) {
 			const row = await type.get(access, { id, expand: type.expand });
-			checkAdvancedConfigPermission(access, hostType, input, row);
+			await checkAdvancedConfigPermission(access, hostType, input, row);
 			// the payload is merged over the stored row, like update does
 			host = internalHost.cleanSslHstsData(input, row);
 			host.id = row.id;
 			host.meta = _.assign({}, row.meta || {}, input.meta || {});
 		} else {
-			checkAdvancedConfigPermission(access, hostType, input, null);
+			await checkAdvancedConfigPermission(access, hostType, input, null);
 			host = internalHost.cleanSslHstsData(Object.assign({}, type.defaults, input));
 			host.id = internalNginx.DRY_RUN_ID;
 			host.owner_user_id = access.token.getUserId(1);

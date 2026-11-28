@@ -232,4 +232,49 @@ const markExistingHosts = (items, hosts = {}) => {
 	});
 };
 
-export { buildHistoryCandidates, excludeHidden, MAX_ITEMS, markExistingHosts, mergeCandidates };
+/**
+ * What a user may see of the npm.snippets and npm.advanced_config labels, per request (the discovery cache is
+ * shared by all users). Returns copies, the input items are not changed.
+ *
+ * - snippets: for admins the names from the label that name an existing snippet; the others are added to
+ *   ignored_snippets. For anyone else both are empty (only admins may put snippets on a host) and
+ *   snippets_admin_only says that the label asks for some.
+ * - advanced_config: the label's text, for admins only and only when it passed the checks of
+ *   parseLabelAdvancedConfig() (docker.js). advanced_config_status says why it is missing: disabled
+ *   (NPM_LABEL_ADVANCED_CONFIG is off), admin_only, too_long, unbalanced_braces, invalid, not_allowed (with
+ *   the first directive that isn't on the label's allowlist in advanced_config_directive, admins only); null
+ *   without the label.
+ *
+ * @param   {Array<object>} items
+ * @param   {object}        ctx
+ * @param   {boolean}       ctx.isAdmin
+ * @param   {Set<string>}   ctx.snippetNames  names of the existing snippets (admins only)
+ * @returns {Array<object>}
+ */
+const applyLabelPolicy = (items, { isAdmin, snippetNames }) =>
+	items.map((item) => {
+		if (!item.suggestion) {
+			return item;
+		}
+		const { label_advanced_config: labelConfig, ...rest } = item.suggestion;
+		const requested = Array.isArray(rest.snippets) ? rest.snippets : [];
+		const invalid = Array.isArray(rest.ignored_snippets) ? rest.ignored_snippets : [];
+		let status = labelConfig ? labelConfig.status : null;
+		if (status === "ok" && !isAdmin) {
+			status = "admin_only";
+		}
+		return {
+			...item,
+			suggestion: {
+				...rest,
+				snippets: isAdmin ? requested.filter((name) => snippetNames.has(name)) : [],
+				ignored_snippets: isAdmin ? [...invalid, ...requested.filter((name) => !snippetNames.has(name))] : [],
+				snippets_admin_only: !isAdmin && requested.length + invalid.length > 0,
+				advanced_config: status === "ok" ? labelConfig.text : null,
+				advanced_config_status: status,
+				advanced_config_directive: isAdmin && status === "not_allowed" ? labelConfig.directive || null : null,
+			},
+		};
+	});
+
+export { applyLabelPolicy, buildHistoryCandidates, excludeHidden, MAX_ITEMS, markExistingHosts, mergeCandidates };

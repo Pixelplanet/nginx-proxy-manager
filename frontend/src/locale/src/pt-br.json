@@ -356,6 +356,30 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Adicionar como location personalizada"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Configuração avançada do rótulo do contêiner {name} — revise antes de salvar. Nada é salvo até você salvar."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Não usado: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "só um administrador pode usá-lo"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "o servidor não permite (NPM_LABEL_ADVANCED_CONFIG está desligado)"
+	},
+	"docker-labels.advanced-config.invalid": {
+		"defaultMessage": "o nginx não o leria"
+	},
+	"docker-labels.advanced-config.not-allowed": {
+		"defaultMessage": "{directive} não está na lista de diretivas que um rótulo pode usar (cabeçalhos, tempos limite, tamanho do corpo, buffers, proxy_redirect, cookies, sub_filter, gzip, expires); todo o resto vai em um trecho"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "é maior que 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "suas chaves não estão balanceadas"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "domínio em uso"
 	},
@@ -379,6 +403,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Espera ser servido em {path} (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "Este contêiner pede trechos (npm.snippets): só um administrador pode adicioná-los."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Não usados de npm.snippets (trecho inexistente ou nome inválido): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Usado por um host de redirecionamento: altere-o ou remova-o primeiro} dead_host {Usado por um host 404: altere-o ou remova-o primeiro} other {Usado por um proxy host}}."
@@ -497,6 +527,9 @@
 	"host-status.resolver-only": {
 		"defaultMessage": "{where}: o nginx não consegue resolver {target}"
 	},
+	"host-status.snippets-blocked": {
+		"defaultMessage": "Não atendido (503)"
+	},
 	"host-status.unreachable": {
 		"defaultMessage": "{where}: {target} não está acessível"
 	},
@@ -596,6 +629,9 @@
 	"location-check.invalid_host": {
 		"defaultMessage": "O host de encaminhamento contém caracteres não permitidos (espaços, aspas, ;, chaves, $, # ou \\). Uma única variável do nginx, como $backend, é permitida."
 	},
+	"location-check.missing_snippet": {
+		"defaultMessage": "Não atendido (503): usa o trecho {names}, que não existe (mais). Crie o trecho novamente ou remova-o do location."
+	},
 	"location-check.named_forward_path": {
 		"defaultMessage": "Um caminho de encaminhamento sem variável do nginx não pode ser usado com um location nomeado; use uma variável como $request_uri ou remova o caminho de encaminhamento."
 	},
@@ -604,6 +640,9 @@
 	},
 	"location-check.regex_forward_path": {
 		"defaultMessage": "Um caminho de encaminhamento sem variável do nginx não pode ser usado com um location de expressão regular; use uma captura como /v1/$1, remova o caminho de encaminhamento ou use um location de prefixo."
+	},
+	"location-check.snippet_conflict": {
+		"defaultMessage": "Não atendido: tiraria requisições de {path}, que um trecho protege, sem esse trecho. Dê a ele os mesmos trechos, mude o caminho ou coloque o trecho no host."
 	},
 	"location-check.unbalanced_braces": {
 		"defaultMessage": "A configuração avançada deste location tem chaves desbalanceadas."
@@ -886,6 +925,15 @@
 	},
 	"nginx-error.show-output": {
 		"defaultMessage": "Mostrar saída do nginx"
+	},
+	"nginx-error.snippet": {
+		"defaultMessage": "O Nginx rejeitou o trecho \"{name}\""
+	},
+	"nginx-error.snippet-host": {
+		"defaultMessage": "O Nginx rejeitou {host} com o trecho \"{name}\""
+	},
+	"nginx-error.snippet-part-line": {
+		"defaultMessage": "Erro na {part, select, server {parte do servidor} other {parte do local}} do trecho \"{name}\", linha {line}"
 	},
 	"nginx-error.too-many-broken-hosts": {
 		"defaultMessage": "Configurações de host com defeito demais para reparar de uma vez (mais de {max}). Regenere todas as configurações de host (reinicie o NPM ou execute backend/scripts/regenerate-config) e tente novamente."
@@ -1180,6 +1228,138 @@
 	},
 	"sign-in": {
 		"defaultMessage": "Entrar"
+	},
+	"snippet": {
+		"defaultMessage": "Trecho"
+	},
+	"snippets": {
+		"defaultMessage": "Trechos"
+	},
+	"snippets.blocked": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o trecho {names} dele não existe, a parte do local dele não consegue cobrir o host porque a configuração avançada define suas próprias locations, ou um location do host serviria requisições sem ele. Crie o trecho novamente, mova essas locations para locais personalizados ou remova o trecho do host."
+	},
+	"snippets.conflict-hosts": {
+		"defaultMessage": "Com esta alteração o trecho não consegue proteger um host que o usa: um dos locations dele serviria requisições sem ele. Altere esses locations primeiro."
+	},
+	"snippets.conflict-refused": {
+		"defaultMessage": "Um location serviria requisições sem os trechos que as protegem: ele captura o location interno de um trecho ou tira requisições de um location com trechos que ele não tem. Dê a ele os mesmos trechos, mude o caminho, desative Cache de Assets para um location regex com trechos ou coloque o trecho no host."
+	},
+	"snippets.delete-in-use": {
+		"defaultMessage": "Ele é usado por {count} {count, plural, =1 {proxy host} other {proxy hosts}}: só pode ser excluído quando nenhum host o usar."
+	},
+	"snippets.description": {
+		"defaultMessage": "Descrição"
+	},
+	"snippets.host-hint": {
+		"defaultMessage": "A parte do servidor vai para o bloco server do host, a parte do local para cada location do host (a location principal, cada local personalizado e as locations de assets em cache)."
+	},
+	"snippets.in-use": {
+		"defaultMessage": "Este trecho é usado por proxy hosts: remova-o desses hosts primeiro"
+	},
+	"snippets.in-use-hosts": {
+		"defaultMessage": "Este trecho é usado por {hosts}: remova-o desses hosts primeiro"
+	},
+	"snippets.in-use-rename": {
+		"defaultMessage": "Este trecho é usado por proxy hosts e não pode ser renomeado: remova-o desses hosts primeiro"
+	},
+	"snippets.in-use-rename-hosts": {
+		"defaultMessage": "Este trecho é usado por {hosts} e não pode ser renomeado: remova-o desses hosts primeiro"
+	},
+	"snippets.invalid-name": {
+		"defaultMessage": "Use apenas letras minúsculas, dígitos, _ e -, começando com letra ou dígito (no máximo 64 caracteres)"
+	},
+	"snippets.location-config": {
+		"defaultMessage": "Parte do local"
+	},
+	"snippets.location-config.hint": {
+		"defaultMessage": "Incluída em cada location que usa o trecho: cada location do host para os trechos do host, um local personalizado para os seus. Por exemplo, auth_request e os cabeçalhos a repassar."
+	},
+	"snippets.location-hint": {
+		"defaultMessage": "A parte do local vai para esta location, a parte do servidor para o bloco server do host."
+	},
+	"snippets.missing": {
+		"defaultMessage": "Locais personalizados que usam {names} não são atendidos (503): trecho inexistente."
+	},
+	"snippets.name-hint": {
+		"defaultMessage": "Letras minúsculas, dígitos, _ e -. Os hosts e o rótulo npm.snippets usam o trecho por este nome."
+	},
+	"snippets.name-taken": {
+		"defaultMessage": "Já existe um trecho com este nome"
+	},
+	"snippets.no-options": {
+		"defaultMessage": "Nenhum trecho. Crie-os na página Trechos (menu Hosts)."
+	},
+	"snippets.part-error": {
+		"defaultMessage": "{part, select, server {Parte do servidor} other {Parte do local}}: {reason}"
+	},
+	"snippets.part.forbidden-directive": {
+		"defaultMessage": "ela grava em ou inclui arquivos gerenciados pelo NPM"
+	},
+	"snippets.part.location-modifier": {
+		"defaultMessage": "uma location nela precisa do modificador ^~ ou = (ou de um nome, @…): sem ele uma location regex do host pode capturar as requisições dela, por exemplo a subrequisição do auth_request. Escreva location ^~ /caminho"
+	},
+	"snippets.part.too-long": {
+		"defaultMessage": "ela tem mais de 64 KiB"
+	},
+	"snippets.part.unbalanced-braces": {
+		"defaultMessage": "as chaves dela não estão balanceadas"
+	},
+	"snippets.placeholder": {
+		"defaultMessage": "Selecione trechos…"
+	},
+	"snippets.readonly": {
+		"defaultMessage": "Trechos (definidos por um administrador): {names}"
+	},
+	"snippets.refused": {
+		"defaultMessage": "Toda requisição a este host recebe 503: a parte do servidor do trecho {names} define uma location sem ^~ ou = (salva antes de isso ser recusado), que uma location regex do host poderia capturar. Altere-a para location ^~ /caminho ou location = /caminho na página de trechos."
+	},
+	"snippets.server-config": {
+		"defaultMessage": "Parte do servidor"
+	},
+	"snippets.server-config.hint": {
+		"defaultMessage": "Incluída no nível de servidor de cada host que usa o trecho, no próprio host ou em um de seus locais personalizados. Por exemplo, a location interna para onde vai um auth_request: escreva-a como location ^~ /caminho ou location = /caminho, para que nenhuma location regex do host possa capturar as requisições dela."
+	},
+	"snippets.shadowed.acme-challenge": {
+		"defaultMessage": "O location {path} responde 503: ele fica dentro de {by}, que o NPM serve sem login para renovações de certificado. Mude o caminho."
+	},
+	"snippets.shadowed.advanced-config": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o location {path} da configuração avançada tiraria requisições de {by}, que tem trechos que ele não pode receber. Transforme-o em um location personalizado ou mude o caminho."
+	},
+	"snippets.shadowed.asset-cache": {
+		"defaultMessage": "Toda requisição a este host recebe 503: com Cache de Assets o cache de assets serviria os assets do location regex {by} sem os trechos dele. Desative Cache de Assets, use um location de prefixo ou coloque o trecho no host."
+	},
+	"snippets.shadowed.location": {
+		"defaultMessage": "O location {path} responde 503: tiraria requisições de {by}, que tem trechos que ele não tem. Dê a ele os mesmos trechos ou mude o caminho."
+	},
+	"snippets.shadowed.server-location": {
+		"defaultMessage": "O location {path} foi deixado de fora: capturaria as requisições ao {by} do trecho (p. ex. a subrequisição de autenticação), e toda requisição poderia passar."
+	},
+	"snippets.shadowed.server-part": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o location {path} da parte de servidor de um trecho tiraria requisições de {by}, que tem trechos que ele não tem. Mude o trecho ou o caminho."
+	},
+	"snippets.shadowed.unprotected": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o location {path} não recebe os trechos do host."
+	},
+	"snippets.test-ok": {
+		"defaultMessage": "O nginx aceita o trecho (verificado em um host de teste{count, plural, =0 {} =1 { e no host que o usa} other { e nos # hosts que o usam}})."
+	},
+	"snippets.unknown": {
+		"defaultMessage": "Um dos trechos selecionados não existe (mais)"
+	},
+	"snippets.unplaced": {
+		"defaultMessage": "A parte do local de {names} não consegue cobrir o host inteiro: a configuração avançada define suas próprias locations."
+	},
+	"snippets.unplaced-hosts": {
+		"defaultMessage": "A parte do local não consegue cobrir um host que usa o trecho (a configuração avançada dele define suas próprias locations): mova-as para locais personalizados nele ou remova primeiro o trecho desse host."
+	},
+	"snippets.unplaced-hosts-list": {
+		"defaultMessage": "A parte do local não consegue cobrir {hosts} (a configuração avançada define suas próprias locations): mova-as para locais personalizados nele ou remova o trecho primeiro."
+	},
+	"snippets.unplaced-refused": {
+		"defaultMessage": "A parte do local dos trechos do host não consegue cobrir o host inteiro: a configuração avançada define suas próprias locations. Mova-as para locais personalizados ou remova os trechos do host."
+	},
+	"snippets.used-by": {
+		"defaultMessage": "Usado por {count} {count, plural, =1 {proxy host} other {proxy hosts}}. Ao salvar, o nginx verifica a alteração em cada um deles."
 	},
 	"ssl-certificate": {
 		"defaultMessage": "Certificado SSL"

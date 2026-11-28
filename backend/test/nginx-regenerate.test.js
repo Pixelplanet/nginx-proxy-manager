@@ -152,6 +152,31 @@ describe("summarise", () => {
 		]);
 	});
 
+	it("warns about a host that answers 503 because one of its own snippets is missing", () => {
+		const summary = summarise([
+			{
+				hostType: "proxy_host",
+				row: { id: 4, domain_names: ["sso.example.com"] },
+				meta: {
+					nginx_online: true,
+					nginx_snippets: { applied: [], missing: ["authelia"], unplaced: [], blocked: ["authelia"] },
+				},
+			},
+		]);
+		assert.equal(summary.regenerated, 1);
+		assert.deepEqual(summary.warnings, [
+			{
+				host_type: "proxy_host",
+				id: 4,
+				name: "sso.example.com",
+				message:
+					"Not served (503): the snippet authelia is missing, its location part can't cover the host or its server part has a location without ^~ or =",
+				locations: [],
+				snippets_blocked: ["authelia"],
+			},
+		]);
+	});
+
 	it("handles no hosts", () => {
 		assert.deepEqual(summarise([]), {
 			checked: 0,

@@ -138,6 +138,8 @@ export interface ProxyLocation {
 	accessList?: AccessList;
 	// Missing means enabled
 	enabled?: boolean;
+	// Names of nginx snippets for this location (admins only may change them, see NginxSnippet)
+	snippets?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -178,6 +180,8 @@ export interface NginxConfigErrorDetails {
 	autoDisabled?: boolean;
 	// default_site: the error came from saving the default site
 	context?: string;
+	// context "snippet": the snippet being saved
+	snippetName?: string;
 	// host meta: nginx did not apply the removal of the host's config and still runs its previous config
 	previousConfigRunning?: boolean;
 }
@@ -192,7 +196,7 @@ export interface NginxLocationStatus {
 	// why the location is not ok, worded by the UI (location-check.<code>); null when it is ok or disabled
 	code?: string | null;
 	// host (unresolved), detail (rejected, omitted: nginx's error text, not translated)
-	params?: { host?: string; detail?: string } | null;
+	params?: { host?: string; detail?: string; names?: string; path?: string } | null;
 	// the same in English
 	message: string | null;
 }
@@ -205,6 +209,8 @@ export interface HostMeta {
 	nginxCheckedAt?: string;
 	// proxy hosts only, one entry per location, same order
 	nginxLocations?: NginxLocationStatus[];
+	// proxy hosts only: the snippets as last rendered
+	nginxSnippets?: NginxSnippetStatus | null;
 	// Other, client-owned meta (letsencrypt, dns challenge, ...)
 	[key: string]: any;
 }
@@ -229,6 +235,8 @@ export interface ProxyHost {
 	http2Support: boolean;
 	enabled: boolean;
 	locations?: ProxyLocation[];
+	// Names of nginx snippets for the host's main location (admins only may change them)
+	snippets?: string[];
 	hstsEnabled: boolean;
 	hstsSubdomains: boolean;
 	trustForwardedProto: boolean;
@@ -334,6 +342,15 @@ export interface UpstreamProviderStatus {
  * the form when the container is picked as forward host.
  * `domainNames` is empty when the container has no valid npm.domain label.
  */
+export type LabelAdvancedConfigStatus =
+	| "ok"
+	| "disabled"
+	| "admin_only"
+	| "too_long"
+	| "unbalanced_braces"
+	| "invalid"
+	| "not_allowed";
+
 export interface UpstreamSuggestion {
 	domainNames: string[];
 	forwardScheme: "http" | "https";
@@ -353,6 +370,17 @@ export interface UpstreamSuggestion {
 	locationForwardPath?: string | null;
 	// npm.path / npm.forward_path values that were refused, as "label=value"
 	ignoredPaths?: string[];
+	// npm.snippets: names of existing snippets (admins only), and the other names of the label (admins only)
+	snippets?: string[];
+	ignoredSnippets?: string[];
+	// npm.snippets is set but the user isn't an admin: an admin has to add them
+	snippetsAdminOnly?: boolean;
+	// npm.advanced_config: the label's nginx config, for admins only, when the server allows it and it passed the
+	// checks; advancedConfigStatus says why it is missing (null: no such label)
+	advancedConfig?: string | null;
+	advancedConfigStatus?: LabelAdvancedConfigStatus | null;
+	// not_allowed (admins only): the first directive that isn't on the label's allowlist
+	advancedConfigDirective?: string | null;
 	// a host (visible to the user) already serving one of the domains: the forward host picker marks the
 	// container and doesn't fill the domains in. Always null for a container with locationPath.
 	existingHostId: number | null;
@@ -478,6 +506,8 @@ export interface NginxRegenerateHost {
 	message?: string;
 	// warnings: the broken custom locations, as the UI words them
 	locations?: NginxRegenerateLocation[];
+	// warnings: the host's own snippets that are missing or apply nowhere: it answers every request with 503
+	snippetsBlocked?: string[];
 }
 
 export interface NginxRegenerateLocation {
@@ -486,7 +516,7 @@ export interface NginxRegenerateLocation {
 	status: "quarantined" | "unresolved";
 	// location-check.<code>, with params (host, detail: nginx's error, not translated)
 	code?: string | null;
-	params?: { host?: string; detail?: string } | null;
+	params?: { host?: string; detail?: string; names?: string; path?: string } | null;
 	message?: string | null;
 }
 
@@ -536,4 +566,74 @@ export interface HostTestResult {
 	nginxLocations: NginxLocationStatus[];
 	upstreams: HostTestUpstream[];
 	warnings: HostTestWarning[];
+}
+
+// ---------------------------------------------------------------------------
+// Nginx snippets: named nginx config, admin-managed, included by proxy hosts and their custom locations
+// ---------------------------------------------------------------------------
+
+export interface NginxSnippetHost {
+	id: number;
+	domainNames: string[];
+	// used by the host itself (its main location)
+	onHost: boolean;
+	// paths of the custom locations that use it
+	locations: string[];
+}
+
+export interface NginxSnippet {
+	id: number;
+	createdOn: string;
+	modifiedOn: string;
+	ownerUserId: number;
+	name: string;
+	description: string;
+	serverConfig: string;
+	locationConfig: string;
+	meta: Record<string, any>;
+	usedBy: number;
+	hosts: NginxSnippetHost[];
+}
+
+export interface NginxSnippetStatus {
+	applied: string[];
+	// names that no snippet has, on the host or its locations
+	missing: string[];
+	// location parts of the host's snippets that apply nowhere (the advanced config defines location /)
+	unplaced: string[];
+	// snippets whose server part defines a location without ^~ or = (saved before that was refused): they block
+	// every host that uses them (older servers don't send it)
+	refused?: string[];
+	// the host's own missing and unplaced names and every refused one: while not empty, every request to the host gets a 503. A custom
+	// location with a missing snippet is quarantined instead (code missing_snippet)
+	blocked?: string[];
+	// locations that would serve requests without the snippets that protect them (older servers don't send it)
+	shadowed?: NginxSnippetConflict[];
+}
+
+export interface NginxSnippetConflict {
+	// the location that would take the requests (for asset_cache: the host's asset cache location)
+	path: string;
+	// what it would take them from: the location with the snippets, or the snippet's server part location
+	by: string;
+	// server_location: it is left out; location and acme_challenge (within /.well-known/acme-challenge/): it is a
+	// 503 stub (code snippet_conflict); asset_cache, unprotected, advanced_config and server_part (a location of the
+	// host's advanced config or of a snippet's server part): the whole host is blocked
+	reason:
+		| "server_location"
+		| "location"
+		| "asset_cache"
+		| "unprotected"
+		| "advanced_config"
+		| "server_part"
+		| "acme_challenge"
+		| string;
+}
+
+export interface NginxSnippetTestResult {
+	ok: boolean;
+	// why nginx rejected it (English), and the structured details to word it in the UI language
+	nginxErr: string | null;
+	nginxDetails: NginxConfigErrorDetails | null;
+	hosts: { id: number }[];
 }
