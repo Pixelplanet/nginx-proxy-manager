@@ -93,6 +93,30 @@
 					"type": "string",
 					"description": "Server-owned. ISO timestamp of the last nginx configuration"
 				},
+				"nginx_snippets": {
+					"type": ["object", "null"],
+					"description": "Server-owned. The snippets of the host and its locations as last rendered: applied, missing (no such snippet, left out) and unplaced (location parts of the host's snippets that apply nowhere because the advanced config defines location /)",
+					"properties": {
+						"applied": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"missing": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"unplaced": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						}
+					}
+				},
 				"nginx_locations": {
 					"type": "array",
 					"description": "Server-owned. One entry per custom location, in the same order as locations",
@@ -211,6 +235,10 @@
 						"type": "boolean",
 						"description": "When false the location is kept but not rendered. Missing means true",
 						"example": true
+					},
+					"snippets": {
+						"description": "Names of nginx snippets for this location: their location part in it, their server part at server level. Only admins may change it",
+						"$ref": "#/properties/snippets"
 					}
 				}
 			},
@@ -223,6 +251,17 @@
 					"access_list_id": 0
 				}
 			]
+		},
+		"snippets": {
+			"type": "array",
+			"description": "Names of nginx snippets (see /nginx/snippets) for the host: their server part at server level, their location part in the main location. Only admins may change it",
+			"maxItems": 20,
+			"uniqueItems": true,
+			"items": {
+				"type": "string",
+				"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+			},
+			"example": ["authelia"]
 		},
 		"hsts_enabled": {
 			"$ref": "../common.json#/properties/hsts_enabled"

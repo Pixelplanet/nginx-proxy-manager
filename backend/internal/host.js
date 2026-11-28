@@ -3,8 +3,10 @@ import errs from "../lib/error.js";
 import { castJsonIfNeed } from "../lib/helpers.js";
 import { findForbiddenFileDirective } from "../lib/nginx-advanced.js";
 import { findDuplicatePath, matchSavedLocations } from "../lib/nginx-locations.js";
+import { normaliseSnippetList, sameSnippetList, snippetNamesOfHost } from "../lib/nginx-snippets.js";
 import { global as logger } from "../logger.js";
 import deadHostModel from "../models/dead_host.js";
+import nginxSnippetModel from "../models/nginx_snippet.js";
 import proxyHostModel from "../models/proxy_host.js";
 import redirectionHostModel from "../models/redirection_host.js";
 import streamModel from "../models/stream.js";
@@ -27,6 +29,7 @@ const internalHost = {
 	assertAdvancedConfigAllowed: (access, data, row) => {
 		if (!access.isAdmin?.()) {
 			internalHost.assertAdvancedConfigUnchanged(data, row);
+			internalHost.assertSnippetsUnchanged(data, row);
 		}
 		// Only now, for a caller who may send this config: the check reads every directive of it
 		internalHost.assertNoForbiddenFileDirective(data);
@@ -77,12 +80,56 @@ const internalHost = {
 	 * @param   {Array}  [existingLocations] the host's current locations
 	 * @throws  {PermissionError}
 	 */
-	assertLocationAdvancedConfigUnchanged: (locations, existingLocations) => {
+	assertLocationAdvancedConfigUnchanged: (locations, existingLocations) =>
+		internalHost.assertLocationValueUnchanged(locations, existingLocations, {
+			isOmitted: (loc) => typeof loc.advanced_config === "undefined",
+			read: (loc) => loc?.advanced_config || "",
+			write: (loc, value) => {
+				loc.advanced_config = value;
+			},
+			allowClear: true,
+			message: "You do not have permission to modify advanced configuration",
+		}),
+
+	/**
+	 * The same for the snippets of the custom locations (see assertSnippetsUnchanged()), compared as lists of
+	 * names. Unlike an advanced config, a location's snippets can't be cleared by a user who isn't an admin: an
+	 * auth snippet must not be taken off a location that stays. Mutates `locations`.
+	 *
+	 * @param   {Array}  locations
+	 * @param   {Array}  [existingLocations]
+	 * @throws  {PermissionError}
+	 */
+	assertLocationSnippetsUnchanged: (locations, existingLocations) =>
+		internalHost.assertLocationValueUnchanged(locations, existingLocations, {
+			isOmitted: (loc) => typeof loc.snippets === "undefined",
+			read: (loc) => normaliseSnippetList(loc?.snippets).join(","),
+			write: (loc, value) => {
+				loc.snippets = value ? value.split(",") : [];
+			},
+			allowClear: false,
+			message: "You do not have permission to modify snippets",
+		}),
+
+	/**
+	 * The matching of assertLocationAdvancedConfigUnchanged() for one location field.
+	 *
+	 * @param   {Array}   locations
+	 * @param   {Array}   [existingLocations]
+	 * @param   {Object}  field
+	 * @param   {Function} field.isOmitted  (loc) => true when the incoming location doesn't send the field
+	 * @param   {Function} field.read       (loc) => the value as a comparable string, "" for none
+	 * @param   {Function} field.write      (loc, value) sets the value of an omitted field
+	 * @param   {boolean}  field.allowClear  whether a location at the path of one with a value may have none
+	 * @param   {String}   field.message
+	 * @throws  {PermissionError}
+	 */
+	assertLocationValueUnchanged: (locations, existingLocations, field) => {
 		const existing = Array.isArray(existingLocations) ? existingLocations : [];
 		// The saved location at the same (trimmed) path; the n-th of a repeated (regex) path is the n-th saved one
 		const savedAtPath = matchSavedLocations(locations, existing);
-		const advAtPath = (i) => savedAtPath[i]?.advanced_config || "";
-		const pool = existing.map((l) => l.advanced_config || "").filter(Boolean);
+		const valueAtPath = (i) => (savedAtPath[i] ? field.read(savedAtPath[i]) : "");
+		const pool = existing.map((l) => field.read(l)).filter(Boolean);
 		const take = (value) => {
 			const i = pool.indexOf(value);
 			if (i === -1) {
@@ -92,37 +139,107 @@ const internalHost = {
 			return true;
 		};
 		const deny = () => {
-			throw new errs.PermissionError("You do not have permission to modify advanced configuration");
+			throw new errs.PermissionError(field.message);
 		};
 
-		// Pass 1: locations that keep the config at their own path
+		// Pass 1: locations that keep the value at their own path
 		const unresolved = [];
 		const omitted = [];
 		for (const [i, loc] of locations.entries()) {
-			const atPath = advAtPath(i);
-			if (typeof loc.advanced_config === "undefined") {
+			const atPath = valueAtPath(i);
+			if (field.isOmitted(loc)) {
 				omitted.push(i);
-			} else if ((loc.advanced_config || "") === atPath && (!atPath || take(atPath))) {
+			} else if (field.read(loc) === atPath && (!atPath || take(atPath))) {
 				// unchanged
 			} else {
-				unresolved.push(loc);
+				unresolved.push(i);
 			}
 		}
 
-		// Pass 2: renamed/moved locations may carry an existing config not already claimed, or
-		// none at all
-		for (const loc of unresolved) {
-			if (loc.advanced_config && !take(loc.advanced_config)) {
+		// Pass 2: renamed/moved locations may carry an existing value not already claimed, or none at all
+		for (const i of unresolved) {
+			const value = field.read(locations[i]);
+			if (value && !take(value)) {
+				deny();
+			}
+			if (!value && !field.allowClear && valueAtPath(i)) {
 				deny();
 			}
 		}
 
-		// Pass 3: locations that omit advanced_config keep the one at their path, if no location
-		// that names it explicitly has claimed it. Running this last stops a new location at an
-		// old path taking the config away from the location it was renamed to.
+		// Pass 3: locations that omit the field keep the value at their path, if no location that names it
+		// explicitly has claimed it. Running this last stops a new location at an old path taking the value
+		// away from the location it was renamed to.
 		for (const i of omitted) {
-			const atPath = advAtPath(i);
-			locations[i].advanced_config = atPath && take(atPath) ? atPath : "";
+			const atPath = valueAtPath(i);
+			field.write(locations[i], atPath && take(atPath) ? atPath : "");
+		}
+	},
+
+	/**
+	 * Only admins may put snippets on a host or its custom locations, or take them off (they are trusted nginx
+	 * config, often an auth_request: see lib/nginx-snippets.js). For anyone else the host's snippets must be
+	 * unchanged (or omitted: they are kept), and so must every location's (see assertLocationSnippetsUnchanged()).
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @throws  {PermissionError}
+	 */
+	assertSnippetsUnchanged: (data, row) => {
+		const deny = () => {
+			throw new errs.PermissionError("You do not have permission to modify snippets");
+		};
+		if (!row) {
+			if (normaliseSnippetList(data.snippets).length) {
+				deny();
+			}
+			if (
+				Array.isArray(data.locations) &&
+				data.locations.some((loc) => normaliseSnippetList(loc?.snippets).length)
+			) {
+				deny();
+			}
+			return;
+		}
+		if (typeof data.snippets !== "undefined" && !sameSnippetList(data.snippets, row.snippets)) {
+			deny();
+		}
+		if (Array.isArray(data.locations)) {
+			internalHost.assertLocationSnippetsUnchanged(data.locations, row.locations);
+		}
+	},
+
+	/**
+	 * For admins: every snippet name a host save adds must exist. Names the host or one of its locations already
+	 * had are not checked again (a snippet removed directly in the database is skipped when rendering, see
+	 * lib/nginx-snippets.js, and must not make the host impossible to save). Normalises the lists in place.
+	 *
+	 * @param   {Object}  data
+	 * @param   {Object}  [row]
+	 * @returns {Promise}
+	 * @throws  {ValidationError}
+	 */
+	assertSnippetsExist: async (data, row) => {
+		const before = new Set(row ? snippetNamesOfHost(row) : []);
+		if (typeof data.snippets !== "undefined") {
+			data.snippets = normaliseSnippetList(data.snippets);
+		}
+		for (const loc of Array.isArray(data.locations) ? data.locations : []) {
+			if (loc && typeof loc.snippets !== "undefined") {
+				loc.snippets = normaliseSnippetList(loc.snippets);
+			}
+		}
+		const added = snippetNamesOfHost(data).filter((name) => !before.has(name));
+		if (!added.length) {
+			return;
+		}
+		const rows = await nginxSnippetModel.query().where("is_deleted", 0).whereIn("name", added);
+		const known = new Set(rows.map((r) => r.name));
+		const unknown = added.filter((name) => !known.has(name));
+		if (unknown.length) {
+			const err = new errs.ValidationError(`Unknown snippet: ${unknown.join(", ")}`);
+			err.message_i18n = "snippets.unknown";
+			throw err;
 		}
 	},
 

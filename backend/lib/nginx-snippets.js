@@ -1,0 +1,333 @@
+/**
+ * Named nginx config snippets: admin-managed pieces of nginx configuration that proxy hosts and their custom
+ * locations include by name, eg. the two halves of an SSO setup with an auth proxy (Authelia, Authentik):
+ *
+ * - the server part (an internal `location /internal/authelia { ... }` the auth_request goes to) is included at
+ *   server level of every host that uses the snippet, on the host or on one of its custom locations
+ * - the location part (`auth_request ...; error_page 401 =302 ...; proxy_set_header Remote-User ...;`) is
+ *   included in each proxied location that uses it: the host's main location (the generated `location /`, or a
+ *   custom location at `/` that takes its place) for the host's snippets, a custom location for its own
+ *
+ * The database is the source of truth, the parts are written to SNIPPETS_DIR as <name>.server.conf and
+ * <name>.location.conf (see internal/nginx-snippet.js), and the generated host configs include them. The include
+ * lines are added to the advanced config of the host (server part) and of each location (location part) at render
+ * time, after the user's own text, so everything that reads an advanced config while rendering (asset cache copy,
+ * proxy_redirect, $uri use, included files that can't be read, the quarantine of a location that includes a broken
+ * file) treats a snippet like any other `include`.
+ *
+ * Snippets are trusted nginx configuration like advanced config: only admins can write them, or put them on hosts.
+ *
+ * This module has no database imports so it can be unit tested.
+ */
+
+import { findForbiddenFileDirective } from "./nginx-advanced.js";
+import { bracesBalanced, parseLocationPath } from "./nginx-locations.js";
+import { scanNginxConfig } from "./nginx-tokenize.js";
+
+const SNIPPETS_DIR = "/data/nginx/snippets";
+const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const MAX_SNIPPETS_PER_LIST = 20;
+// stored text of one part
+const MAX_PART_LENGTH = 64 * 1024;
+// raw nginx config from the npm.advanced_config label
+const MAX_LABEL_CONFIG_BYTES = 16 * 1024;
+const MAX_IGNORED_SNIPPETS = 10;
+const PARTS = ["server", "location"];
+
+/**
+ * @param   {any} name
+ * @returns {boolean}
+ */
+const isValidSnippetName = (name) => typeof name === "string" && NAME_PATTERN.test(name);
+
+/**
+ * @param   {String} name  a valid snippet name
+ * @param   {String} part  server or location
+ * @returns {String}
+ */
+const snippetFile = (name, part) => `${SNIPPETS_DIR}/${name}.${part}.conf`;
+
+/**
+ * @param   {any} list  stored or incoming list of snippet names
+ * @returns {String[]} the names, trimmed, without duplicates, in their order; anything that isn't a string is left out
+ */
+const normaliseSnippetList = (list) => {
+	if (!Array.isArray(list)) {
+		return [];
+	}
+	const out = [];
+	for (const raw of list) {
+		if (typeof raw !== "string") {
+			continue;
+		}
+		const name = raw.trim();
+		if (name && !out.includes(name)) {
+			out.push(name);
+		}
+	}
+	return out;
+};
+
+/**
+ * @param   {any} a
+ * @param   {any} b
+ * @returns {boolean} true when both name the same snippets in the same order
+ */
+const sameSnippetList = (a, b) => normaliseSnippetList(a).join(",") === normaliseSnippetList(b).join(",");
+
+/**
+ * Splits the npm.snippets label (comma and/or white space separated names).
+ *
+ * @param   {any} value
+ * @returns {{names: String[], ignored: String[]}} names: valid names (at most MAX_SNIPPETS_PER_LIST, no duplicates),
+ *          ignored: entries that aren't snippet names (at most MAX_IGNORED_SNIPPETS, cut to 100 characters)
+ */
+const splitLabelSnippets = (value) => {
+	const names = [];
+	const ignored = [];
+	if (typeof value !== "string") {
+		return { names, ignored };
+	}
+	for (const raw of value.split(/[\s,]+/)) {
+		const name = raw.trim().toLowerCase();
+		if (!name) {
+			continue;
+		}
+		if (isValidSnippetName(name)) {
+			if (!names.includes(name) && names.length < MAX_SNIPPETS_PER_LIST) {
+				names.push(name);
+			}
+			continue;
+		}
+		const shown = name.slice(0, 100);
+		if (ignored.length < MAX_IGNORED_SNIPPETS && !ignored.includes(shown)) {
+			ignored.push(shown);
+		}
+	}
+	return { names, ignored };
+};
+
+/**
+ * Checks one part of a snippet before it is saved. The same file directive rules as advanced config apply
+ * (lib/nginx-advanced.js), and the braces must be balanced as nginx reads them (a part is included on its own:
+ * an unclosed block would swallow the rest of the host's config).
+ *
+ * @param   {String} text
+ * @returns {{code: String, reason: String}|null} null when the part may be saved
+ */
+const checkSnippetPart = (text) => {
+	const value = `${text ?? ""}`;
+	if (value.length > MAX_PART_LENGTH) {
+		return { code: "too_long", reason: `it is longer than ${MAX_PART_LENGTH} characters` };
+	}
+	if (!bracesBalanced(value)) {
+		return { code: "unbalanced_braces", reason: "its braces { } are not balanced" };
+	}
+	const forbidden = findForbiddenFileDirective(value);
+	if (forbidden) {
+		return { code: "forbidden_directive", reason: forbidden.reason };
+	}
+	return null;
+};
+
+/**
+ * Raw nginx config from a container's npm.advanced_config label, see lib/upstream/docker.js. Unlike a snippet
+ * it comes from whoever can start containers, so it is held to more than an admin's own text: no Lua at all
+ * (directives with `_by_lua` in the name, `lua_*` directives), no `include` (it would read files on the NPM
+ * host), the file directive rules of advanced config, balanced braces and at most MAX_LABEL_CONFIG_BYTES bytes.
+ *
+ * @param   {any} text
+ * @returns {{code: String|null, reason: String|null}} code null: the text may be offered for review
+ */
+const checkLabelAdvancedConfig = (text) => {
+	const value = typeof text === "string" ? text : "";
+	if (Buffer.byteLength(value, "utf8") > MAX_LABEL_CONFIG_BYTES) {
+		return { code: "too_long", reason: `longer than ${MAX_LABEL_CONFIG_BYTES / 1024} KiB` };
+	}
+	if (!bracesBalanced(value)) {
+		return { code: "unbalanced_braces", reason: "its braces { } are not balanced" };
+	}
+	const { statements } = scanNginxConfig(value);
+	for (const statement of statements) {
+		const name = `${statement.tokens[0] ?? ""}`;
+		if (statement.lua || /_by_lua/.test(name) || name.startsWith("lua_")) {
+			return { code: "lua", reason: `Lua (${name}) is not allowed in a label` };
+		}
+		if (name === "include") {
+			return { code: "include", reason: "include is not allowed in a label" };
+		}
+	}
+	const forbidden = findForbiddenFileDirective(value);
+	if (forbidden) {
+		return { code: "forbidden_directive", reason: forbidden.reason };
+	}
+	return { code: null, reason: null };
+};
+
+/**
+ * @param   {String} name
+ * @param   {String} part
+ * @returns {String} the include line of a snippet part
+ */
+const includeLine = (name, part) => `include ${snippetFile(name, part)};`;
+
+/**
+ * @param   {String} advanced  the user's advanced config
+ * @param   {String[]} lines   include lines to add after it
+ * @returns {String}
+ */
+const appendLines = (advanced, lines) => {
+	const text = `${advanced ?? ""}`;
+	if (!lines.length) {
+		return text;
+	}
+	const sep = text === "" || text.endsWith("\n") ? "" : "\n";
+	return `${text}${sep}${lines.join("\n")}`;
+};
+
+/**
+ * @param   {Object} snippet  {server_config, location_config}
+ * @param   {String} part
+ * @returns {boolean}
+ */
+const hasPart = (snippet, part) => `${snippet?.[`${part}_config`] ?? ""}`.trim() !== "";
+
+/**
+ * The host as it is rendered with its snippets: a copy whose advanced config (and each location's) ends with the
+ * include lines of the snippets it uses. Unknown names (not in `snippets`, eg. a snippet removed directly in the
+ * database) are left out and listed as missing.
+ *
+ * - server parts: of the host's snippets and of every location's that is not switched off, each once
+ * - location parts: the host's snippets go into its main location: the generated `location /`
+ *   (npm_snippets_location, see templates/proxy_host.conf) or the custom location at `/` that replaces it (with
+ *   that location's own snippets after them). When the host's own advanced config defines `location /`, they
+ *   apply nowhere and are listed as unplaced (shown in the UI). A location's own snippets go into that location.
+ *
+ * @param   {Object}   host       proxy host row (advanced_config, snippets, locations)
+ * @param   {Map<String, Object>} snippets  the existing snippets by name ({server_config, location_config})
+ * @param   {Object}   [opts]
+ * @param   {boolean}  [opts.advancedHasDefaultLocation]  the host's advanced config defines `location /`
+ * @returns {Object} a copy with advanced_config, locations, npm_snippets_location and npm_snippets
+ *          ({applied, missing, unplaced}) set
+ */
+const expandHostSnippets = (host, snippets, opts = {}) => {
+	const out = Object.assign({}, host);
+	const hostNames = normaliseSnippetList(host.snippets);
+	const locations = Array.isArray(host.locations) ? host.locations : [];
+	const missing = [];
+	const applied = [];
+	const known = (name) => {
+		if (snippets.has(name)) {
+			return true;
+		}
+		if (!missing.includes(name)) {
+			missing.push(name);
+		}
+		return false;
+	};
+	const used = (name) => {
+		if (!applied.includes(name)) {
+			applied.push(name);
+		}
+	};
+
+	const serverNames = [];
+	const addServer = (name) => {
+		if (known(name) && !serverNames.includes(name)) {
+			serverNames.push(name);
+		}
+	};
+	for (const name of hostNames) {
+		addServer(name);
+	}
+	for (const loc of locations) {
+		if (loc && loc.enabled !== false) {
+			for (const name of normaliseSnippetList(loc.snippets)) {
+				addServer(name);
+			}
+		}
+	}
+	const serverLines = [];
+	for (const name of serverNames) {
+		used(name);
+		if (hasPart(snippets.get(name), "server")) {
+			serverLines.push(includeLine(name, "server"));
+		}
+	}
+	out.advanced_config = appendLines(host.advanced_config, serverLines);
+
+	const hostLocationNames = hostNames.filter((name) => snippets.has(name) && hasPart(snippets.get(name), "location"));
+	// the custom location at `/` that takes the place of the generated one, see generateConfig()
+	const rootIndex = locations.findIndex(
+		(loc) => loc && loc.enabled !== false && parseLocationPath(loc.path).normalised === "/",
+	);
+	let placed = false;
+	out.locations = locations.map((loc, index) => {
+		if (!loc || typeof loc !== "object") {
+			return loc;
+		}
+		const names = normaliseSnippetList(loc.snippets).filter((name) => known(name));
+		const merged =
+			index === rootIndex
+				? [...hostLocationNames, ...names.filter((n) => !hostLocationNames.includes(n))]
+				: names;
+		if (index === rootIndex && hostLocationNames.length) {
+			placed = true;
+		}
+		const lines = merged
+			.filter((name) => hasPart(snippets.get(name), "location"))
+			.map((name) => includeLine(name, "location"));
+		return lines.length
+			? Object.assign({}, loc, { advanced_config: appendLines(loc.advanced_config, lines) })
+			: loc;
+	});
+
+	let mainLines = [];
+	if (rootIndex === -1 && !opts.advancedHasDefaultLocation) {
+		mainLines = hostLocationNames.map((name) => includeLine(name, "location"));
+		placed = hostLocationNames.length > 0;
+	}
+	out.npm_snippets_location = mainLines.length ? `${mainLines.join("\n    ")}` : "";
+	out.npm_snippets = {
+		applied,
+		missing,
+		unplaced: placed ? [] : hostLocationNames,
+	};
+	out.npm_snippets_expanded = true;
+	return out;
+};
+
+/**
+ * @param   {Object} host  proxy host row
+ * @returns {String[]} every snippet name the host or one of its locations uses
+ */
+const snippetNamesOfHost = (host) => {
+	const names = normaliseSnippetList(host?.snippets);
+	for (const loc of Array.isArray(host?.locations) ? host.locations : []) {
+		for (const name of normaliseSnippetList(loc?.snippets)) {
+			if (!names.includes(name)) {
+				names.push(name);
+			}
+		}
+	}
+	return names;
+};
+
+export {
+	checkLabelAdvancedConfig,
+	checkSnippetPart,
+	expandHostSnippets,
+	includeLine,
+	isValidSnippetName,
+	MAX_LABEL_CONFIG_BYTES,
+	MAX_PART_LENGTH,
+	MAX_SNIPPETS_PER_LIST,
+	NAME_PATTERN,
+	normaliseSnippetList,
+	PARTS,
+	sameSnippetList,
+	SNIPPETS_DIR,
+	snippetFile,
+	snippetNamesOfHost,
+	splitLabelSnippets,
+};

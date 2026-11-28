@@ -43,6 +43,13 @@ import {
 	renderLocation,
 } from "../lib/nginx-locations.js";
 import { createReloadWaiter } from "../lib/nginx-reload.js";
+import {
+	expandHostSnippets,
+	PARTS as SNIPPET_PARTS,
+	SNIPPETS_DIR,
+	snippetFile,
+	snippetNamesOfHost,
+} from "../lib/nginx-snippets.js";
 import { scanNginxConfig } from "../lib/nginx-tokenize.js";
 import { assertAccessListRenderable, assertHostRenderable, isTokenSafe, unsafeValueError } from "../lib/nginx-values.js";
 import { createModeResolver, toBool } from "../lib/upstream-dns.js";
@@ -51,6 +58,7 @@ import { debug, nginx as logger } from "../logger.js";
 import accessListModel from "../models/access_list.js";
 import certificateModel from "../models/certificate.js";
 import deadHostModel from "../models/dead_host.js";
+import nginxSnippetModel from "../models/nginx_snippet.js";
 import proxyHostModel from "../models/proxy_host.js";
 import redirectionHostModel from "../models/redirection_host.js";
 import streamModel from "../models/stream.js";
@@ -61,7 +69,14 @@ const __dirname = dirname(__filename);
 /**
  * Meta keys owned by the server. They are stripped from incoming data and only set by configure().
  */
-const SERVER_META_KEYS = ["nginx_online", "nginx_err", "nginx_locations", "nginx_checked_at", "nginx_details"];
+const SERVER_META_KEYS = [
+	"nginx_online",
+	"nginx_err",
+	"nginx_locations",
+	"nginx_checked_at",
+	"nginx_details",
+	"nginx_snippets",
+];
 
 const HOST_MODELS = {
 	proxy_host: proxyHostModel,
@@ -434,6 +449,38 @@ const describeAside = (entry) => {
 	};
 };
 
+/**
+ * Location states for regenerating a host outside of configureHost() (a snippet change, see
+ * applySnippetChange()): locations that nginx rejected before stay set aside as they were (503 stub or left out),
+ * so that the check fails only for what the change itself breaks.
+ *
+ * @param   {Array}  states  from computeLocationStates()
+ * @param   {Object} meta    the host's stored meta (nginx_locations)
+ * @returns {Array} states
+ */
+const carryQuarantine = (states, meta) => {
+	const stored = Array.isArray(meta?.nginx_locations) ? meta.nginx_locations : [];
+	for (const state of states) {
+		const before = stored[state.index];
+		if (
+			before?.status === "quarantined" &&
+			before.path === state.path &&
+			(before.code === "rejected" || before.code === "omitted") &&
+			(state.status === "ok" || state.status === "unresolved")
+		) {
+			Object.assign(state, {
+				status: "quarantined",
+				mode: null,
+				stub: before.code === "rejected",
+				code: before.code,
+				params: before.params || null,
+				message: before.message || null,
+			});
+		}
+	}
+	return states;
+};
+
 const internalNginx = {
 	SERVER_META_KEYS,
 
@@ -673,8 +720,10 @@ const internalNginx = {
 	 *                                    status already describes, see applyRepairs()
 	 * @returns {Promise<Object>}
 	 */
-	configureHost: async (model, host_type, host, opts) => {
+	configureHost: async (model, host_type, rawHost, opts) => {
 		const hostType = internalNginx.getFileFriendlyHostType(host_type);
+		// rendered with its snippets' include lines, see lib/nginx-snippets.js; meta and id are the row's
+		const host = hostType === "proxy_host" ? await internalNginx.withSnippets(rawHost, opts.snippets) : rawHost;
 		const filename = internalNginx.getConfigName(hostType, host.id);
 		const previous = readFileOrNull(filename);
 		// A config kept aside for inspection survives a failed attempt
@@ -1038,6 +1087,7 @@ const internalNginx = {
 		});
 		if (hostType === "proxy_host") {
 			meta.nginx_locations = states ? states.map(publicLocationState) : [];
+			meta.nginx_snippets = host.npm_snippets || null;
 		}
 
 		if (opts.dryRun) {
@@ -2587,8 +2637,11 @@ const internalNginx = {
 	 */
 	generateConfig: async (host_type, host_row, opts = {}) => {
 		// Prevent modifying the original object:
-		const host = JSON.parse(JSON.stringify(host_row));
+		let host = JSON.parse(JSON.stringify(host_row));
 		const nice_host_type = internalNginx.getFileFriendlyHostType(host_type);
+		if (nice_host_type === "proxy_host" && !host.npm_snippets_expanded) {
+			host = await internalNginx.withSnippets(host, opts.snippets);
+		}
 
 		await internalNginx.loadRenderRelations(nice_host_type, host);
 
@@ -3040,6 +3093,8 @@ const internalNginx = {
 				if (opts.restoreAside !== false) {
 					internalNginx.restoreStaleAside();
 				}
+				// the database is the source of truth for the snippets the hosts include
+				await internalNginx.syncSnippetFiles();
 				// the configs that were not on disk before: nginx doesn't run them in any version
 				const absent = new Set();
 				// the others' text before they were rewritten: the version nginx may run
@@ -3203,6 +3258,9 @@ const internalNginx = {
 			// config files put back from an interrupted test: nginx may not run them (eg. another process reloaded
 			// it while they were aside), the reload below brings them in
 			const restored = opts.only ? 0 : internalNginx.restoreStaleAside();
+			// snippet files that differ from the database (eg. restored from an old backup): rewritten, and the
+			// hosts that include them are regenerated
+			const snippetsChanged = opts.only ? false : await internalNginx.syncSnippetFiles();
 
 			const { results } = await internalNginx.configureEnabledHosts({
 				only: opts.only,
@@ -3222,6 +3280,7 @@ const internalNginx = {
 					return (
 						text === null ||
 						fs.existsSync(`${filename}.err`) ||
+						(snippetsChanged && hostType === "proxy_host" && snippetNamesOfHost(row).length > 0) ||
 						(hostType === "proxy_host" &&
 							Array.isArray(row.locations) &&
 							row.locations.length > 0 &&
@@ -3409,6 +3468,336 @@ const internalNginx = {
 			logger.error(`Startup check failed: ${err.message}`);
 			return null;
 		}),
+
+	/**
+	 * @param   {Map<String, Object>|null} [override]  snippets by name that replace (or, value null, remove) the
+	 *                                                 stored ones, see applySnippetChange()
+	 * @returns {Promise<Map<String, Object>>} the snippets that aren't deleted, by name
+	 */
+	loadSnippetMap: async (override = null) => {
+		const map = new Map();
+		const rows = await nginxSnippetModel.query().where("is_deleted", 0).orderBy("id");
+		for (const row of rows) {
+			map.set(row.name, row);
+		}
+		for (const [name, row] of override || []) {
+			if (row) {
+				map.set(name, row);
+			} else {
+				map.delete(name);
+			}
+		}
+		return map;
+	},
+
+	/**
+	 * @param   {Object}  host        proxy host row
+	 * @param   {Map<String, Object>|null} [override]  see loadSnippetMap()
+	 * @returns {Promise<Object>} a copy rendered with its snippets, see expandHostSnippets() in lib/nginx-snippets.js
+	 */
+	withSnippets: async (host, override = null) => {
+		if (host.npm_snippets_expanded) {
+			return host;
+		}
+		const snippets = snippetNamesOfHost(host).length ? await internalNginx.loadSnippetMap(override) : new Map();
+		return expandHostSnippets(host, snippets, {
+			advancedHasDefaultLocation:
+				!!host.advanced_config && internalNginx.advancedConfigHasDefaultLocation(host.advanced_config),
+		});
+	},
+
+	/**
+	 * Writes the snippet files from the database (the source of truth) and removes the files of snippets that
+	 * no longer exist. Never throws. Only call this while holding the lock.
+	 *
+	 * @returns {Promise<boolean>} true when a file was changed
+	 */
+	syncSnippetFiles: async () => {
+		let changed = false;
+		let rows;
+		try {
+			rows = await nginxSnippetModel.query().where("is_deleted", 0);
+		} catch (err) {
+			logger.error(`Could not load the nginx snippets: ${err.message}`);
+			return false;
+		}
+		try {
+			fs.mkdirSync(SNIPPETS_DIR, { recursive: true });
+		} catch (err) {
+			logger.error(`Could not create ${SNIPPETS_DIR}: ${err.message}`);
+			return false;
+		}
+		const wanted = new Map();
+		for (const row of rows) {
+			for (const part of SNIPPET_PARTS) {
+				wanted.set(snippetFile(row.name, part), `${row[`${part}_config`] || ""}`);
+			}
+		}
+		for (const [file, text] of wanted) {
+			if (readFileOrNull(file) !== text) {
+				try {
+					fs.writeFileSync(file, text, { encoding: "utf8" });
+					changed = true;
+				} catch (err) {
+					logger.error(`Could not write ${file}: ${err.message}`);
+				}
+			}
+		}
+		let present = [];
+		try {
+			present = fs.readdirSync(SNIPPETS_DIR).filter((f) => /\.(server|location)\.conf$/.test(f));
+		} catch {
+			// nothing to remove
+		}
+		for (const name of present) {
+			const file = `${SNIPPETS_DIR}/${name}`;
+			if (!wanted.has(file)) {
+				internalNginx.deleteFile(file);
+				changed = true;
+			}
+		}
+		return changed;
+	},
+
+	/**
+	 * Writes a snippet's files and regenerates the proxy hosts that use it, then checks the whole config with
+	 * `nginx -t`: in a test host that uses the snippet on its main location and on a custom location (so the
+	 * parts are checked where they go, also when no host uses the snippet yet) and in every enabled host that
+	 * uses it and is online. When nginx rejects it, every file is put back and an NginxConfigError (details
+	 * context "snippet") is thrown: the save is refused. Otherwise `commit()` stores the change and nginx is
+	 * reloaded; a reload nginx rejects puts the files back as well (commit() should undo itself then, see
+	 * `rollback`).
+	 *
+	 * Broken configs of other hosts are repaired or taken offline first, as on any save (testAndHeal()).
+	 *
+	 * @param   {Object}   opts
+	 * @param   {Object}   opts.snippet     {name, server_config, location_config} as it would be saved
+	 * @param   {String}   [opts.previousName]  the stored name when the snippet is renamed (unused snippets only)
+	 * @param   {Boolean}  [opts.dryRun]    check only, nothing is changed
+	 * @param   {Function} [opts.commit]    async, stores the change once nginx accepted it
+	 * @param   {Function} [opts.rollback]  async, undoes commit() after nginx rejected the reload
+	 * @returns {Promise<{hosts: Array<{id: Number}>}>} the hosts that were checked
+	 */
+	applySnippetChange: (opts) =>
+		withLock(async () => {
+			const { snippet } = opts;
+			const override = new Map([[snippet.name, snippet]]);
+			if (opts.previousName && opts.previousName !== snippet.name) {
+				override.set(opts.previousName, null);
+			}
+			await internalNginx.testAndHeal();
+
+			const files = new Map();
+			const remember = (file) => {
+				if (!files.has(file)) {
+					files.set(file, readFileOrNull(file));
+				}
+			};
+			const restoreAll = () => {
+				for (const [file, text] of files) {
+					internalNginx.restoreConfig(file, text);
+				}
+			};
+			fs.mkdirSync(SNIPPETS_DIR, { recursive: true });
+			for (const part of SNIPPET_PARTS) {
+				const file = snippetFile(snippet.name, part);
+				remember(file);
+				fs.writeFileSync(file, `${snippet[`${part}_config`] || ""}`, { encoding: "utf8" });
+			}
+
+			const checked = [];
+			const regenerated = [];
+			let committed = false;
+			try {
+				const modeResolver = createModeResolver();
+				// the test host: the snippet on the main location and on a custom location
+				const testFile = internalNginx.getConfigName("proxy_host", DRY_RUN_ID);
+				remember(testFile);
+				await internalNginx.generateConfig(
+					"proxy_host",
+					{
+						id: DRY_RUN_ID,
+						enabled: true,
+						domain_names: ["npm-snippet-test.invalid"],
+						forward_scheme: "http",
+						forward_host: "127.0.0.1",
+						forward_port: 65535,
+						access_list_id: 0,
+						certificate_id: 0,
+						ssl_forced: false,
+						caching_enabled: true,
+						block_exploits: false,
+						allow_websocket_upgrade: false,
+						http2_support: false,
+						hsts_enabled: false,
+						hsts_subdomains: false,
+						trust_forwarded_proto: false,
+						advanced_config: "",
+						meta: {},
+						snippets: [snippet.name],
+						locations: [
+							{
+								path: "/npm-snippet-test",
+								forward_scheme: "http",
+								forward_host: "127.0.0.1",
+								forward_port: 65535,
+								forward_path: "",
+								advanced_config: "",
+								snippets: [snippet.name],
+							},
+						],
+					},
+					{ modeResolver, snippets: override },
+				);
+
+				const names = [snippet.name, opts.previousName].filter(Boolean);
+				const rows = await proxyHostModel
+					.query()
+					.where("is_deleted", 0)
+					.andWhere("enabled", 1)
+					.allowGraph(proxyHostModel.defaultAllowGraph)
+					.withGraphFetched(`[${proxyHostModel.defaultExpand.join(", ")}]`)
+					.orderBy("id");
+				for (const row of rows) {
+					if (!snippetNamesOfHost(row).some((name) => names.includes(name))) {
+						continue;
+					}
+					const filename = internalNginx.getConfigName("proxy_host", row.id);
+					if (readFileOrNull(filename) === null || internalNginx.isSuspended("proxy_host", row.id)) {
+						// offline (or removed for a certificate request): it picks the change up when it is configured
+						continue;
+					}
+					remember(filename);
+					const host = await internalNginx.withSnippets(row, override);
+					const states = host.locations?.length
+						? carryQuarantine(
+								await internalNginx.computeLocationStates(host.locations, modeResolver),
+								row.meta,
+							)
+						: undefined;
+					await internalNginx.generateConfig("proxy_host", host, { locationStates: states, modeResolver });
+					checked.push({ id: row.id });
+					regenerated.push({ row, host, states });
+				}
+
+				const result = await internalNginx.runTest();
+				if (!result.ok) {
+					throw internalNginx.buildSnippetError(snippet, result.parsed);
+				}
+				internalNginx.restoreConfig(testFile, files.get(testFile));
+				internalNginx.removeDryRunFiles();
+				if (opts.dryRun) {
+					restoreAll();
+					return { hosts: checked };
+				}
+
+				if (opts.previousName && opts.previousName !== snippet.name) {
+					for (const part of SNIPPET_PARTS) {
+						const file = snippetFile(opts.previousName, part);
+						remember(file);
+						internalNginx.deleteFile(file);
+					}
+				}
+				if (opts.commit) {
+					await opts.commit();
+					committed = true;
+				}
+				const outcome = await internalNginx.reloadNginx({ skipTest: true });
+				if (outcome?.rejected) {
+					throw internalNginx.buildSnippetError(snippet, {
+						message: outcome.emerg || outcome.reason || null,
+						file: rejectedFile(outcome),
+						line: null,
+						output: outcome.reason || null,
+					});
+				}
+				for (const { row, host, states } of regenerated) {
+					try {
+						await proxyHostModel
+							.query()
+							.where("id", row.id)
+							.patch({
+								meta: _.assign({}, row.meta, {
+									nginx_checked_at: new Date().toISOString(),
+									nginx_snippets: host.npm_snippets || null,
+									...(states ? { nginx_locations: states.map(publicLocationState) } : {}),
+								}),
+							});
+					} catch (err) {
+						logger.warn(`Could not update the status of ${hostLabel("proxy_host", row)}: ${err.message}`);
+					}
+				}
+				return { hosts: checked };
+			} catch (err) {
+				restoreAll();
+				internalNginx.removeDryRunFiles();
+				if (committed) {
+					if (opts.rollback) {
+						await opts.rollback().catch((rollbackErr) => {
+							logger.error(`Could not undo the snippet change: ${rollbackErr.message}`);
+						});
+					}
+					// nginx still runs the previous files, which are back on disk
+					await internalNginx.reloadNginx({ skipTest: true }).catch((reloadErr) => {
+						logger.error(`Could not reload nginx: ${reloadErr.message}`);
+					});
+				}
+				throw err;
+			}
+		}),
+
+	/**
+	 * Removes the files of a snippet that no host uses. Only the files, nginx doesn't read them then.
+	 *
+	 * @param   {String} name
+	 * @returns {Promise}
+	 */
+	removeSnippetFiles: (name) =>
+		withLock(async () => {
+			for (const part of SNIPPET_PARTS) {
+				internalNginx.deleteFile(snippetFile(name, part));
+			}
+		}),
+
+	/**
+	 * @param   {Object} snippet  {name}
+	 * @param   {Object} parsed   parsed nginx -t output
+	 * @returns {errs.NginxConfigError} the reason a snippet save is refused: details.context "snippet", and for an
+	 *          error in one of its files, area snippet_server / snippet_location with the line in that part
+	 */
+	buildSnippetError: (snippet, parsed) => {
+		const humanised = parsed.message
+			? humaniseNginxMessage(parsed.message)
+			: { text: "nginx kept rejecting the configuration", hint: null };
+		const part = SNIPPET_PARTS.find((p) => parsed.file === snippetFile(snippet.name, p)) || null;
+		const managed = parseManagedFile(parsed.file);
+		const testHost = managed?.host_id === DRY_RUN_ID || `${parsed.file || ""}`.includes(DRY_RUN_ID);
+		let message;
+		if (part) {
+			message = `Snippet "${snippet.name}" ${part} part: ${humanised.text}${parsed.line ? ` (line ${parsed.line})` : ""}`;
+		} else if (managed && !testHost) {
+			message = `Nginx rejected ${hostLabel(managed.host_type, { id: managed.host_id })} with snippet "${snippet.name}": ${humanised.text}`;
+		} else {
+			message = `Nginx rejected snippet "${snippet.name}": ${humanised.text}`;
+		}
+		return new errs.NginxConfigError(sentence(message), {
+			kind: "nginx_config",
+			scope: "global",
+			context: "snippet",
+			snippet_name: snippet.name,
+			host_type: managed && !testHost ? managed.host_type : null,
+			host_id: managed && !testHost ? managed.host_id : null,
+			file: testHost ? null : parsed.file || null,
+			line: testHost ? null : parsed.line || null,
+			location_index: null,
+			location_path: null,
+			nginx_output: parsed.output || null,
+			hint: humanised.hint || null,
+			area: part ? `snippet_${part}` : null,
+			relative_line: part ? parsed.line || null : null,
+			...describedError(parsed.message ? humanised : null),
+		});
+	},
 
 	/**
 	 * @returns {boolean}

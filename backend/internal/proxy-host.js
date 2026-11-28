@@ -69,7 +69,9 @@ const internalProxyHost = {
 
 				internalHost.assertAdvancedConfigAllowed(access, thisData);
 
-				return proxyHostModel.query().insertAndFetch(thisData).then(utils.omitRow(omissions()));
+				return internalHost
+					.assertSnippetsExist(thisData)
+					.then(() => proxyHostModel.query().insertAndFetch(thisData).then(utils.omitRow(omissions())));
 			})
 			.then((row) => {
 				createdId = row.id;
@@ -196,7 +198,9 @@ const internalProxyHost = {
 
 				// Before anything is configured or a certificate is requested
 				internalHost.assertAdvancedConfigAllowed(access, thisData, row);
-
+				return internalHost.assertSnippetsExist(thisData, row).then(() => row);
+			})
+			.then((row) => {
 				if (createCertificate) {
 					// Check that nginx accepts the rest of the update before the certificate is requested
 					return internalProxyHost
