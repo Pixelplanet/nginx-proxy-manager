@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Alert } from "react-bootstrap";
 import type { HostMeta, NginxConfigErrorDetails } from "src/api/backend";
 import { T } from "src/locale";
-import { describeNginxError, getProblemLocations } from "src/modules/HostStatus";
+import { describeNginxError, getProblemLocations, getSnippetsBlocked } from "src/modules/HostStatus";
+import { formatValueList } from "src/modules/UpstreamText";
 import { Button } from "./Button";
 import { LocationStatusDetail } from "./StatusBadges";
 
@@ -102,6 +103,7 @@ export function SaveWarning({ meta, onClose }: SaveWarningProps) {
 	const problems = getProblemLocations(meta);
 	const quarantined = problems.filter((p) => p.status === "quarantined");
 	const unresolved = problems.filter((p) => p.status === "unresolved");
+	const blocked = getSnippetsBlocked(meta);
 	return (
 		<Alert variant="warning" className="m-3" data-testid="save-warning">
 			<h4 className="alert-title">
@@ -117,6 +119,11 @@ export function SaveWarning({ meta, onClose }: SaveWarningProps) {
 						}
 					/>
 					<HostNginxError meta={meta} showPreviousConfig={false} />
+				</p>
+			) : null}
+			{blocked.length ? (
+				<p className="mb-2" data-testid="save-warning-snippets-blocked">
+					<T id="snippets.blocked" data={{ names: formatValueList(blocked) }} />
 				</p>
 			) : null}
 			{quarantined.length ? (

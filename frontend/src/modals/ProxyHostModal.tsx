@@ -28,6 +28,7 @@ import {
 	NginxConfigField,
 	NginxErrorMessage,
 	SaveWarning,
+	SnippetsField,
 	SSLCertificateField,
 	SSLOptionsFields,
 	TestConfigButton,
@@ -284,6 +285,9 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 		if (!isAdmin) {
 			delete payload.advanced_config;
 			delete payload.advancedConfig;
+			// Snippets too: left out, the stored ones are kept. A location's snippets are sent as loaded, like its
+			// advanced config (the backend refuses any change from a user who isn't an admin)
+			delete payload.snippets;
 			// Location advanced configs are sent as-is. Non-admins can't edit them (the editor is
 			// hidden), so each one is still the admin-written value and moves with its location
 			// when the path is renamed; the backend matches them by value. Looking them up by
@@ -395,6 +399,7 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 							hstsEnabled: data?.hstsEnabled || false,
 							hstsSubdomains: data?.hstsSubdomains || false,
 							trustForwardedProto: data?.trustForwardedProto || false,
+							snippets: data?.snippets || [],
 							// Advanced tab
 							advancedConfig: data?.advancedConfig || "",
 							meta: data?.meta || {},
@@ -592,6 +597,7 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 													/>
 												) : null}
 												<AccessField />
+												<SnippetsField isAdmin={!!isAdmin} status={(savedMeta ?? data?.meta)?.nginxSnippets} />
 												<div className="my-3">
 													<h4 className="py-2">
 														<T id="options" />
@@ -696,6 +702,7 @@ const ProxyHostModal = EasyModal.create(({ id, visible, remove }: Props) => {
 													}
 													highlightIndex={highlightIndex}
 													allowAdvanced={!!isAdmin}
+													allowSnippets={!!isAdmin}
 													readOnly={isSubmitting}
 													suggestLocations
 													addRequest={locationAdd}

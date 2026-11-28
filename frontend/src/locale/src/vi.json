@@ -497,6 +497,9 @@
 	"host-status.resolver-only": {
 		"defaultMessage": "{where}: nginx không phân giải được {target}"
 	},
+	"host-status.snippets-blocked": {
+		"defaultMessage": "Không phục vụ (503)"
+	},
 	"host-status.unreachable": {
 		"defaultMessage": "{where}: không thể kết nối tới {target}"
 	},
@@ -595,6 +598,9 @@
 	},
 	"location-check.invalid_host": {
 		"defaultMessage": "Host đích chứa ký tự không hợp lệ (khoảng trắng, dấu nháy, ;, dấu ngoặc nhọn, $, # hoặc \\). Được phép dùng một biến nginx duy nhất như $backend."
+	},
+	"location-check.missing_snippet": {
+		"defaultMessage": "Không phục vụ (503): vị trí này dùng đoạn cấu hình {names}, nhưng đoạn này không (còn) tồn tại. Hãy tạo lại đoạn cấu hình hoặc gỡ nó khỏi vị trí."
 	},
 	"location-check.named_forward_path": {
 		"defaultMessage": "Không thể dùng đường dẫn đích không có biến nginx với vị trí có tên; hãy dùng một biến như $request_uri hoặc xóa đường dẫn đích."
@@ -886,6 +892,15 @@
 	},
 	"nginx-error.show-output": {
 		"defaultMessage": "Hiện đầu ra của nginx"
+	},
+	"nginx-error.snippet": {
+		"defaultMessage": "Nginx từ chối đoạn cấu hình \"{name}\""
+	},
+	"nginx-error.snippet-host": {
+		"defaultMessage": "Nginx từ chối {host} với đoạn cấu hình \"{name}\""
+	},
+	"nginx-error.snippet-part-line": {
+		"defaultMessage": "Lỗi trong {part, select, server {phần server} other {phần location}} của đoạn cấu hình \"{name}\", dòng {line}"
 	},
 	"nginx-error.too-many-broken-hosts": {
 		"defaultMessage": "Có quá nhiều cấu hình host bị lỗi để sửa trong một lần (hơn {max}). Hãy tạo lại cấu hình của tất cả host (Cài đặt > Cấu hình Nginx, hoặc khởi động lại NPM), rồi thử lại."
@@ -1180,6 +1195,105 @@
 	},
 	"sign-in": {
 		"defaultMessage": "Đăng nhập"
+	},
+	"snippet": {
+		"defaultMessage": "Đoạn cấu hình"
+	},
+	"snippets": {
+		"defaultMessage": "Đoạn cấu hình"
+	},
+	"snippets.blocked": {
+		"defaultMessage": "Mọi yêu cầu tới host này đều nhận 503: đoạn cấu hình {names} của host bị thiếu hoặc phần location của nó không được áp dụng ở đâu. Hãy tạo lại đoạn cấu hình hoặc gỡ nó khỏi host."
+	},
+	"snippets.delete-in-use": {
+		"defaultMessage": "Nó đang được {count} proxy host dùng: chỉ xóa được khi không còn host nào dùng nó."
+	},
+	"snippets.description": {
+		"defaultMessage": "Mô tả"
+	},
+	"snippets.host-hint": {
+		"defaultMessage": "Phần server được đặt vào khối server của host, phần location vào location chính của nó (/)."
+	},
+	"snippets.in-use": {
+		"defaultMessage": "Đoạn cấu hình này đang được các proxy host dùng: hãy gỡ nó khỏi các host đó trước"
+	},
+	"snippets.in-use-hosts": {
+		"defaultMessage": "Đoạn cấu hình này đang được {hosts} dùng: hãy gỡ nó khỏi các host đó trước"
+	},
+	"snippets.in-use-rename": {
+		"defaultMessage": "Đoạn cấu hình này đang được các proxy host dùng nên không thể đổi tên: hãy gỡ nó khỏi các host đó trước"
+	},
+	"snippets.in-use-rename-hosts": {
+		"defaultMessage": "Đoạn cấu hình này đang được {hosts} dùng nên không thể đổi tên: hãy gỡ nó khỏi các host đó trước"
+	},
+	"snippets.invalid-name": {
+		"defaultMessage": "Chỉ dùng chữ thường, chữ số, _ và -, bắt đầu bằng chữ cái hoặc chữ số (tối đa 64 ký tự)"
+	},
+	"snippets.location-config": {
+		"defaultMessage": "Phần location"
+	},
+	"snippets.location-config.hint": {
+		"defaultMessage": "Được chèn vào mỗi location dùng đoạn cấu hình: location chính của host với đoạn cấu hình của host, một vị trí tùy chỉnh với đoạn cấu hình riêng của nó. Ví dụ auth_request và các header cần chuyển tiếp."
+	},
+	"snippets.location-hint": {
+		"defaultMessage": "Phần location được đặt vào location này, phần server vào khối server của host."
+	},
+	"snippets.missing": {
+		"defaultMessage": "Các vị trí tùy chỉnh dùng {names} không được phục vụ (503): không có đoạn cấu hình này."
+	},
+	"snippets.name-hint": {
+		"defaultMessage": "Chữ thường, chữ số, _ và -. Các host và nhãn npm.snippets dùng đoạn cấu hình theo tên này."
+	},
+	"snippets.name-taken": {
+		"defaultMessage": "Đã có đoạn cấu hình mang tên này"
+	},
+	"snippets.no-options": {
+		"defaultMessage": "Chưa có đoạn cấu hình. Hãy tạo trên trang Đoạn cấu hình (menu Host)."
+	},
+	"snippets.part-error": {
+		"defaultMessage": "{part, select, server {Phần server} other {Phần location}}: {reason}"
+	},
+	"snippets.part.forbidden-directive": {
+		"defaultMessage": "nó ghi vào hoặc nạp các tệp do NPM quản lý"
+	},
+	"snippets.part.too-long": {
+		"defaultMessage": "nó dài hơn 64 KiB"
+	},
+	"snippets.part.unbalanced-braces": {
+		"defaultMessage": "dấu ngoặc nhọn của nó không cân bằng"
+	},
+	"snippets.placeholder": {
+		"defaultMessage": "Chọn đoạn cấu hình…"
+	},
+	"snippets.readonly": {
+		"defaultMessage": "Đoạn cấu hình (do quản trị viên đặt): {names}"
+	},
+	"snippets.server-config": {
+		"defaultMessage": "Phần server"
+	},
+	"snippets.server-config.hint": {
+		"defaultMessage": "Được chèn ở cấp server của mọi host dùng đoạn cấu hình, trên chính host hoặc trên một vị trí tùy chỉnh của nó. Ví dụ location nội bộ mà auth_request gọi tới."
+	},
+	"snippets.test-ok": {
+		"defaultMessage": "nginx chấp nhận đoạn cấu hình (đã kiểm tra trong một host thử{count, plural, =0 {} other { và trong # host đang dùng nó}})."
+	},
+	"snippets.unknown": {
+		"defaultMessage": "Một trong các đoạn cấu hình đã chọn không (còn) tồn tại"
+	},
+	"snippets.unplaced": {
+		"defaultMessage": "Phần location của {names} không được áp dụng ở đâu: cấu hình nâng cao tự định nghĩa location /."
+	},
+	"snippets.unplaced-hosts": {
+		"defaultMessage": "Phần location sẽ không được áp dụng ở đâu trong một host dùng đoạn cấu hình này (cấu hình nâng cao của host tự định nghĩa location /): hãy dùng một vị trí tùy chỉnh tại / ở đó, hoặc gỡ đoạn cấu hình khỏi host đó trước."
+	},
+	"snippets.unplaced-hosts-list": {
+		"defaultMessage": "Phần location sẽ không được áp dụng ở đâu trong {hosts} (cấu hình nâng cao tự định nghĩa location /): hãy dùng một vị trí tùy chỉnh tại / ở đó, hoặc gỡ đoạn cấu hình ra trước."
+	},
+	"snippets.unplaced-refused": {
+		"defaultMessage": "Phần location của các đoạn cấu hình của host sẽ không được áp dụng ở đâu: cấu hình nâng cao tự định nghĩa location /. Hãy dùng một vị trí tùy chỉnh tại / thay thế, hoặc gỡ các đoạn cấu hình khỏi host."
+	},
+	"snippets.used-by": {
+		"defaultMessage": "Đang được {count} proxy host dùng. Khi lưu, nginx kiểm tra thay đổi trong từng host đó."
 	},
 	"ssl-certificate": {
 		"defaultMessage": "Chứng chỉ SSL"

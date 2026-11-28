@@ -497,6 +497,9 @@
 	"host-status.resolver-only": {
 		"defaultMessage": "{where}: o nginx não consegue resolver {target}"
 	},
+	"host-status.snippets-blocked": {
+		"defaultMessage": "Não atendido (503)"
+	},
 	"host-status.unreachable": {
 		"defaultMessage": "{where}: {target} não está acessível"
 	},
@@ -595,6 +598,9 @@
 	},
 	"location-check.invalid_host": {
 		"defaultMessage": "O host de encaminhamento contém caracteres não permitidos (espaços, aspas, ;, chaves, $, # ou \\). Uma única variável do nginx, como $backend, é permitida."
+	},
+	"location-check.missing_snippet": {
+		"defaultMessage": "Não atendido (503): usa o trecho {names}, que não existe (mais). Crie o trecho novamente ou remova-o do location."
 	},
 	"location-check.named_forward_path": {
 		"defaultMessage": "Um caminho de encaminhamento sem variável do nginx não pode ser usado com um location nomeado; use uma variável como $request_uri ou remova o caminho de encaminhamento."
@@ -886,6 +892,15 @@
 	},
 	"nginx-error.show-output": {
 		"defaultMessage": "Mostrar saída do nginx"
+	},
+	"nginx-error.snippet": {
+		"defaultMessage": "O Nginx rejeitou o trecho \"{name}\""
+	},
+	"nginx-error.snippet-host": {
+		"defaultMessage": "O Nginx rejeitou {host} com o trecho \"{name}\""
+	},
+	"nginx-error.snippet-part-line": {
+		"defaultMessage": "Erro na {part, select, server {parte do servidor} other {parte do local}} do trecho \"{name}\", linha {line}"
 	},
 	"nginx-error.too-many-broken-hosts": {
 		"defaultMessage": "Configurações de host com defeito demais para reparar de uma vez (mais de {max}). Regenere todas as configurações de host (reinicie o NPM ou execute backend/scripts/regenerate-config) e tente novamente."
@@ -1180,6 +1195,105 @@
 	},
 	"sign-in": {
 		"defaultMessage": "Entrar"
+	},
+	"snippet": {
+		"defaultMessage": "Trecho"
+	},
+	"snippets": {
+		"defaultMessage": "Trechos"
+	},
+	"snippets.blocked": {
+		"defaultMessage": "Toda requisição a este host recebe 503: o trecho {names} dele não existe ou a parte do local dele não se aplica em lugar nenhum. Crie o trecho novamente ou remova-o do host."
+	},
+	"snippets.delete-in-use": {
+		"defaultMessage": "Ele é usado por {count} {count, plural, =1 {proxy host} other {proxy hosts}}: só pode ser excluído quando nenhum host o usar."
+	},
+	"snippets.description": {
+		"defaultMessage": "Descrição"
+	},
+	"snippets.host-hint": {
+		"defaultMessage": "A parte do servidor vai para o bloco server do host, a parte do local para a location principal (/)."
+	},
+	"snippets.in-use": {
+		"defaultMessage": "Este trecho é usado por proxy hosts: remova-o desses hosts primeiro"
+	},
+	"snippets.in-use-hosts": {
+		"defaultMessage": "Este trecho é usado por {hosts}: remova-o desses hosts primeiro"
+	},
+	"snippets.in-use-rename": {
+		"defaultMessage": "Este trecho é usado por proxy hosts e não pode ser renomeado: remova-o desses hosts primeiro"
+	},
+	"snippets.in-use-rename-hosts": {
+		"defaultMessage": "Este trecho é usado por {hosts} e não pode ser renomeado: remova-o desses hosts primeiro"
+	},
+	"snippets.invalid-name": {
+		"defaultMessage": "Use apenas letras minúsculas, dígitos, _ e -, começando com letra ou dígito (no máximo 64 caracteres)"
+	},
+	"snippets.location-config": {
+		"defaultMessage": "Parte do local"
+	},
+	"snippets.location-config.hint": {
+		"defaultMessage": "Incluída em cada location que usa o trecho: a location principal do host para os trechos do host, um local personalizado para os seus. Por exemplo, auth_request e os cabeçalhos a repassar."
+	},
+	"snippets.location-hint": {
+		"defaultMessage": "A parte do local vai para esta location, a parte do servidor para o bloco server do host."
+	},
+	"snippets.missing": {
+		"defaultMessage": "Locais personalizados que usam {names} não são atendidos (503): trecho inexistente."
+	},
+	"snippets.name-hint": {
+		"defaultMessage": "Letras minúsculas, dígitos, _ e -. Os hosts e o rótulo npm.snippets usam o trecho por este nome."
+	},
+	"snippets.name-taken": {
+		"defaultMessage": "Já existe um trecho com este nome"
+	},
+	"snippets.no-options": {
+		"defaultMessage": "Nenhum trecho. Crie-os na página Trechos (menu Hosts)."
+	},
+	"snippets.part-error": {
+		"defaultMessage": "{part, select, server {Parte do servidor} other {Parte do local}}: {reason}"
+	},
+	"snippets.part.forbidden-directive": {
+		"defaultMessage": "ela grava em ou inclui arquivos gerenciados pelo NPM"
+	},
+	"snippets.part.too-long": {
+		"defaultMessage": "ela tem mais de 64 KiB"
+	},
+	"snippets.part.unbalanced-braces": {
+		"defaultMessage": "as chaves dela não estão balanceadas"
+	},
+	"snippets.placeholder": {
+		"defaultMessage": "Selecione trechos…"
+	},
+	"snippets.readonly": {
+		"defaultMessage": "Trechos (definidos por um administrador): {names}"
+	},
+	"snippets.server-config": {
+		"defaultMessage": "Parte do servidor"
+	},
+	"snippets.server-config.hint": {
+		"defaultMessage": "Incluída no nível de servidor de cada host que usa o trecho, no próprio host ou em um de seus locais personalizados. Por exemplo, a location interna para onde vai um auth_request."
+	},
+	"snippets.test-ok": {
+		"defaultMessage": "O nginx aceita o trecho (verificado em um host de teste{count, plural, =0 {} =1 { e no host que o usa} other { e nos # hosts que o usam}})."
+	},
+	"snippets.unknown": {
+		"defaultMessage": "Um dos trechos selecionados não existe (mais)"
+	},
+	"snippets.unplaced": {
+		"defaultMessage": "A parte do local de {names} não se aplica em lugar nenhum: a configuração avançada define sua própria location /."
+	},
+	"snippets.unplaced-hosts": {
+		"defaultMessage": "A parte do local não se aplicaria em lugar nenhum em um host que usa o trecho (a configuração avançada dele define sua própria location /): use um local personalizado em / nele ou remova primeiro o trecho desse host."
+	},
+	"snippets.unplaced-hosts-list": {
+		"defaultMessage": "A parte do local não se aplicaria em lugar nenhum em {hosts} (a configuração avançada define sua própria location /): use um local personalizado em / nele ou remova o trecho primeiro."
+	},
+	"snippets.unplaced-refused": {
+		"defaultMessage": "A parte do local dos trechos do host não se aplicaria em lugar nenhum: a configuração avançada define sua própria location /. Use um local personalizado em / ou remova os trechos do host."
+	},
+	"snippets.used-by": {
+		"defaultMessage": "Usado por {count} {count, plural, =1 {proxy host} other {proxy hosts}}. Ao salvar, o nginx verifica a alteração em cada um deles."
 	},
 	"ssl-certificate": {
 		"defaultMessage": "Certificado SSL"

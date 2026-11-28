@@ -13,6 +13,8 @@ export * from "./useHostConfigTest";
 export * from "./useHostReport";
 export * from "./useLogSources";
 export * from "./useLogTail";
+export * from "./useNginxSnippet";
+export * from "./useNginxSnippets";
 export * from "./useProxyHost";
 export * from "./useProxyHostLogs";
 export * from "./useProxyHosts";

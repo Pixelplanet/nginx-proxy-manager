@@ -26,6 +26,7 @@ import {
 	suggestionTarget,
 	useLocationSuggestions,
 } from "./LocationSuggestions";
+import { SnippetsReadOnly, SnippetsSelect } from "./SnippetsField";
 import { UpstreamField, usePrefillGuard } from "./UpstreamField";
 
 // Below this many locations the list is short enough to scan by eye, and the
@@ -161,6 +162,8 @@ interface Props {
 	highlightIndex?: number | null;
 	// Only admins may change the advanced config of a location
 	allowAdvanced?: boolean;
+	// Only admins may change the snippets of a location
+	allowSnippets?: boolean;
 	// No edits while a save is in flight: the modal resets the form to the submitted values afterwards
 	readOnly?: boolean;
 	// Offer the ready-made locations of discovered containers (npm.path) for the form's domain names
@@ -174,6 +177,7 @@ export function LocationsFields({
 	statuses,
 	highlightIndex,
 	allowAdvanced = true,
+	allowSnippets = false,
 	readOnly = false,
 	suggestLocations = false,
 	addRequest = null,
@@ -403,6 +407,7 @@ export function LocationsFields({
 							name={name}
 							isOpen={expanded.includes(row.id)}
 							allowAdvanced={allowAdvanced}
+							allowSnippets={allowSnippets}
 							isAdvVisible={allowAdvanced && advVisible.includes(row.id)}
 							isHighlighted={row.id === highlightedId}
 							hasErrors={!!errors && (submitCount > 0 || touched.some((t) => t.startsWith(`${row.id}.`)))}
@@ -438,6 +443,7 @@ interface CardProps {
 	name: string;
 	isOpen: boolean;
 	allowAdvanced: boolean;
+	allowSnippets: boolean;
 	isAdvVisible: boolean;
 	isHighlighted: boolean;
 	hasErrors: boolean;
@@ -457,6 +463,7 @@ function LocationCard({
 	name,
 	isOpen,
 	allowAdvanced,
+	allowSnippets,
 	isAdvVisible,
 	isHighlighted,
 	hasErrors,
@@ -720,6 +727,24 @@ function LocationCard({
 						inheritHost
 						disabled={readOnly}
 					/>
+					{allowSnippets ? (
+						<div className="mb-3">
+							<label className="form-label" htmlFor={`location-snippets-${row.id}`}>
+								<T id="snippets" />
+							</label>
+							<SnippetsSelect
+								id={`location-snippets-${row.id}`}
+								value={item.snippets}
+								onChange={(snippets) => onChanges({ snippets })}
+								disabled={readOnly}
+							/>
+							<small className="form-hint">
+								<T id="snippets.location-hint" />
+							</small>
+						</div>
+					) : (
+						<SnippetsReadOnly names={item.snippets} />
+					)}
 					{isAdvVisible && (
 						<div className="">
 							<CodeEditor

@@ -497,6 +497,9 @@
 	"host-status.resolver-only": {
 		"defaultMessage": "{where}: nginx ei suuda {target} lahendada"
 	},
+	"host-status.snippets-blocked": {
+		"defaultMessage": "Ei teenindata (503)"
+	},
 	"host-status.unreachable": {
 		"defaultMessage": "{where}: {target} pole kättesaadav"
 	},
@@ -595,6 +598,9 @@
 	},
 	"location-check.invalid_host": {
 		"defaultMessage": "Sihthostis on lubamatud märgid (tühikud, jutumärgid, ;, sulud, $, # või \\). Üks nginxi muutuja, näiteks $backend, on lubatud."
+	},
+	"location-check.missing_snippet": {
+		"defaultMessage": "Ei teenindata (503): see kasutab koodilõiku {names}, mida pole (enam) olemas. Loo koodilõik uuesti või eemalda see asukohast."
 	},
 	"location-check.named_forward_path": {
 		"defaultMessage": "Ilma nginxi muutujata edastusteed ei saa kasutada nimega asukohaga; kasuta muutujat, näiteks $request_uri, või eemalda edastustee."
@@ -886,6 +892,15 @@
 	},
 	"nginx-error.show-output": {
 		"defaultMessage": "Näita nginxi väljundit"
+	},
+	"nginx-error.snippet": {
+		"defaultMessage": "Nginx lükkas koodilõigu \"{name}\" tagasi"
+	},
+	"nginx-error.snippet-host": {
+		"defaultMessage": "Nginx lükkas {host} koos koodilõiguga \"{name}\" tagasi"
+	},
+	"nginx-error.snippet-part-line": {
+		"defaultMessage": "Viga koodilõigu \"{name}\" {part, select, server {serveri osas} other {asukoha osas}}, rida {line}"
 	},
 	"nginx-error.too-many-broken-hosts": {
 		"defaultMessage": "Liiga palju vigaseid hostide seadistusi, et neid korraga parandada (rohkem kui {max}). Loo kõigi hostide seadistused uuesti (Seaded > Nginxi konfiguratsioon või taaskäivita NPM) ja proovi siis uuesti."
@@ -1180,6 +1195,105 @@
 	},
 	"sign-in": {
 		"defaultMessage": "Logi sisse"
+	},
+	"snippet": {
+		"defaultMessage": "Koodilõik"
+	},
+	"snippets": {
+		"defaultMessage": "Koodilõigud"
+	},
+	"snippets.blocked": {
+		"defaultMessage": "Iga päring sellele hostile saab vastuseks 503: selle koodilõik {names} puudub või selle asukoha osa ei rakendu kuskil. Loo koodilõik uuesti või eemalda see hostilt."
+	},
+	"snippets.delete-in-use": {
+		"defaultMessage": "Seda kasutab {count} {count, plural, =1 {proksihost} other {proksihosti}}: selle saab kustutada alles siis, kui ükski host seda ei kasuta."
+	},
+	"snippets.description": {
+		"defaultMessage": "Kirjeldus"
+	},
+	"snippets.host-hint": {
+		"defaultMessage": "Nende serveri osa läheb hosti serveriplokki, asukoha osa tema peamisse asukohta (/)."
+	},
+	"snippets.in-use": {
+		"defaultMessage": "Seda koodilõiku kasutavad proksihostid: eemalda see neilt kõigepealt"
+	},
+	"snippets.in-use-hosts": {
+		"defaultMessage": "Seda koodilõiku kasutab {hosts}: eemalda see neilt kõigepealt"
+	},
+	"snippets.in-use-rename": {
+		"defaultMessage": "Seda koodilõiku kasutavad proksihostid ja seda ei saa ümber nimetada: eemalda see neilt kõigepealt"
+	},
+	"snippets.in-use-rename-hosts": {
+		"defaultMessage": "Seda koodilõiku kasutab {hosts} ja seda ei saa ümber nimetada: eemalda see neilt kõigepealt"
+	},
+	"snippets.invalid-name": {
+		"defaultMessage": "Kasuta ainult väiketähti, numbreid, _ ja -, alguses täht või number (kuni 64 märki)"
+	},
+	"snippets.location-config": {
+		"defaultMessage": "Asukoha osa"
+	},
+	"snippets.location-config.hint": {
+		"defaultMessage": "Lisatakse igasse asukohta, mis koodilõiku kasutab: hosti koodilõikude puhul hosti peamisse asukohta, kohandatud asukoha puhul sellesse. Näiteks auth_request ja edasiantavad päised."
+	},
+	"snippets.location-hint": {
+		"defaultMessage": "Nende asukoha osa läheb sellesse asukohta, serveri osa hosti serveriplokki."
+	},
+	"snippets.missing": {
+		"defaultMessage": "Kohandatud asukohti, mis kasutavad {names}, ei teenindata (503): sellist koodilõiku pole."
+	},
+	"snippets.name-hint": {
+		"defaultMessage": "Väiketähed, numbrid, _ ja -. Hostid ja silt npm.snippets kasutavad koodilõiku selle nime järgi."
+	},
+	"snippets.name-taken": {
+		"defaultMessage": "Selle nimega koodilõik on juba olemas"
+	},
+	"snippets.no-options": {
+		"defaultMessage": "Koodilõike pole. Loo need lehel Koodilõigud (menüü Hostid)."
+	},
+	"snippets.part-error": {
+		"defaultMessage": "{part, select, server {Serveri osa} other {Asukoha osa}}: {reason}"
+	},
+	"snippets.part.forbidden-directive": {
+		"defaultMessage": "see kirjutab NPM-i hallatavatesse failidesse või kaasab neid"
+	},
+	"snippets.part.too-long": {
+		"defaultMessage": "see on pikem kui 64 KiB"
+	},
+	"snippets.part.unbalanced-braces": {
+		"defaultMessage": "selle looksulud ei ole tasakaalus"
+	},
+	"snippets.placeholder": {
+		"defaultMessage": "Vali koodilõigud…"
+	},
+	"snippets.readonly": {
+		"defaultMessage": "Koodilõigud (määras administraator): {names}"
+	},
+	"snippets.server-config": {
+		"defaultMessage": "Serveri osa"
+	},
+	"snippets.server-config.hint": {
+		"defaultMessage": "Lisatakse iga koodilõiku kasutava hosti serveri tasemele, kas hostil endal või mõnel tema kohandatud asukohal. Näiteks sisemine location, kuhu auth_request saadetakse."
+	},
+	"snippets.test-ok": {
+		"defaultMessage": "nginx aktsepteerib koodilõiku (kontrollitud testhostis{count, plural, =0 {} =1 { ja seda kasutavas hostis} other { ja # seda kasutavas hostis}})."
+	},
+	"snippets.unknown": {
+		"defaultMessage": "Üht valitud koodilõikudest ei ole (enam) olemas"
+	},
+	"snippets.unplaced": {
+		"defaultMessage": "{names} asukoha osa ei rakendu kuskil: täpsem konfiguratsioon määrab oma location /."
+	},
+	"snippets.unplaced-hosts": {
+		"defaultMessage": "Asukoha osa ei rakenduks kuskil hostis, mis koodilõiku kasutab (selle täpsem konfiguratsioon määrab oma location /): kasuta seal kohandatud asukohta / või eemalda koodilõik esmalt sellelt hostilt."
+	},
+	"snippets.unplaced-hosts-list": {
+		"defaultMessage": "Asukoha osa ei rakenduks kuskil hostis {hosts} (täpsem konfiguratsioon määrab oma location /): kasuta seal kohandatud asukohta / või eemalda koodilõik esmalt sealt."
+	},
+	"snippets.unplaced-refused": {
+		"defaultMessage": "Hosti koodilõikude asukoha osa ei rakenduks kuskil: täpsem konfiguratsioon määrab oma location /. Kasuta selle asemel kohandatud asukohta / või eemalda koodilõigud hostilt."
+	},
+	"snippets.used-by": {
+		"defaultMessage": "Kasutab {count} {count, plural, =1 {proksihost} other {proksihosti}}. Salvestamisel kontrollib nginx muudatust neist igaühes."
 	},
 	"ssl-certificate": {
 		"defaultMessage": "SSL-sertifikaat"

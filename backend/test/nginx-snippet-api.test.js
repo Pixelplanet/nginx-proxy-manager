@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
+import _ from "lodash";
 import { access, db, load, ts, userAccess } from "./support/backend.js";
 
 const errs = await load("lib/error.js");
@@ -337,6 +338,18 @@ describe("create, update, delete", () => {
 		);
 		await db("proxy_host").where("id", id).update({ is_deleted: 1 });
 	});
+
+	it("words a part that can't be saved by its part and code", async () => {
+		const err = await internalSnippet.create(access, { name: "open", server_config: "if ($x) {" }).then(
+			() => null,
+			(e) => e,
+		);
+		assert.ok(err instanceof errs.ValidationError);
+		assert.deepEqual(_.pick(err.details, ["kind", "part", "code"]), {
+			kind: "snippet_part",
+			part: "server",
+			code: "unbalanced_braces",
+		});
 	});
 
 	it("refuses to delete or rename a snippet that hosts use (409 with the hosts)", async () => {

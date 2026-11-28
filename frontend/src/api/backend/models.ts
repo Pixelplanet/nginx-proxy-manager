@@ -138,6 +138,8 @@ export interface ProxyLocation {
 	accessList?: AccessList;
 	// Missing means enabled
 	enabled?: boolean;
+	// Names of nginx snippets for this location (admins only may change them, see NginxSnippet)
+	snippets?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -178,6 +180,8 @@ export interface NginxConfigErrorDetails {
 	autoDisabled?: boolean;
 	// default_site: the error came from saving the default site
 	context?: string;
+	// context "snippet": the snippet being saved
+	snippetName?: string;
 	// host meta: nginx did not apply the removal of the host's config and still runs its previous config
 	previousConfigRunning?: boolean;
 }
@@ -192,7 +196,7 @@ export interface NginxLocationStatus {
 	// why the location is not ok, worded by the UI (location-check.<code>); null when it is ok or disabled
 	code?: string | null;
 	// host (unresolved), detail (rejected, omitted: nginx's error text, not translated)
-	params?: { host?: string; detail?: string } | null;
+	params?: { host?: string; detail?: string; names?: string } | null;
 	// the same in English
 	message: string | null;
 }
@@ -205,6 +209,8 @@ export interface HostMeta {
 	nginxCheckedAt?: string;
 	// proxy hosts only, one entry per location, same order
 	nginxLocations?: NginxLocationStatus[];
+	// proxy hosts only: the snippets as last rendered
+	nginxSnippets?: NginxSnippetStatus | null;
 	// Other, client-owned meta (letsencrypt, dns challenge, ...)
 	[key: string]: any;
 }
@@ -229,6 +235,8 @@ export interface ProxyHost {
 	http2Support: boolean;
 	enabled: boolean;
 	locations?: ProxyLocation[];
+	// Names of nginx snippets for the host's main location (admins only may change them)
+	snippets?: string[];
 	hstsEnabled: boolean;
 	hstsSubdomains: boolean;
 	trustForwardedProto: boolean;
@@ -478,6 +486,8 @@ export interface NginxRegenerateHost {
 	message?: string;
 	// warnings: the broken custom locations, as the UI words them
 	locations?: NginxRegenerateLocation[];
+	// warnings: the host's own snippets that are missing or apply nowhere: it answers every request with 503
+	snippetsBlocked?: string[];
 }
 
 export interface NginxRegenerateLocation {
@@ -486,7 +496,7 @@ export interface NginxRegenerateLocation {
 	status: "quarantined" | "unresolved";
 	// location-check.<code>, with params (host, detail: nginx's error, not translated)
 	code?: string | null;
-	params?: { host?: string; detail?: string } | null;
+	params?: { host?: string; detail?: string; names?: string } | null;
 	message?: string | null;
 }
 
@@ -536,4 +546,50 @@ export interface HostTestResult {
 	nginxLocations: NginxLocationStatus[];
 	upstreams: HostTestUpstream[];
 	warnings: HostTestWarning[];
+}
+
+// ---------------------------------------------------------------------------
+// Nginx snippets: named nginx config, admin-managed, included by proxy hosts and their custom locations
+// ---------------------------------------------------------------------------
+
+export interface NginxSnippetHost {
+	id: number;
+	domainNames: string[];
+	// used by the host itself (its main location)
+	onHost: boolean;
+	// paths of the custom locations that use it
+	locations: string[];
+}
+
+export interface NginxSnippet {
+	id: number;
+	createdOn: string;
+	modifiedOn: string;
+	ownerUserId: number;
+	name: string;
+	description: string;
+	serverConfig: string;
+	locationConfig: string;
+	meta: Record<string, any>;
+	usedBy: number;
+	hosts: NginxSnippetHost[];
+}
+
+export interface NginxSnippetStatus {
+	applied: string[];
+	// names that no snippet has, on the host or its locations
+	missing: string[];
+	// location parts of the host's snippets that apply nowhere (the advanced config defines location /)
+	unplaced: string[];
+	// the host's own missing and unplaced names: while not empty, every request to the host gets a 503. A custom
+	// location with a missing snippet is quarantined instead (code missing_snippet)
+	blocked?: string[];
+}
+
+export interface NginxSnippetTestResult {
+	ok: boolean;
+	// why nginx rejected it (English), and the structured details to word it in the UI language
+	nginxErr: string | null;
+	nginxDetails: NginxConfigErrorDetails | null;
+	hosts: { id: number }[];
 }

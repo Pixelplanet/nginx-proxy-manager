@@ -1,0 +1,43 @@
+## What is a Snippet?
+
+A snippet is a named piece of nginx configuration that proxy hosts use by name, for example
+single sign-on through an auth proxy such as Authelia or Authentik. Only admins create
+snippets and put them on hosts. A container can ask for snippets with the `npm.snippets` label.
+
+A snippet has two parts, both optional:
+
+- **Server part**: included at server level of every host that uses the snippet, for example
+  the internal location the `auth_request` goes to.
+- **Location part**: included in each location that uses it: the host's main location (`/`)
+  for the host's snippets, a custom location for the snippets chosen on it. For example
+  `auth_request`, the redirect to the login page and the headers to pass on.
+
+```
+# Server part
+location /internal/authelia/authz {
+  internal;
+  proxy_pass http://authelia:9091/api/authz/auth-request;
+  proxy_set_header X-Original-Method $request_method;
+  proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+  proxy_set_header Content-Length "";
+  proxy_pass_request_body off;
+}
+
+# Location part
+auth_request /internal/authelia/authz;
+auth_request_set $user $upstream_http_remote_user;
+auth_request_set $redirection_url $upstream_http_location;
+proxy_set_header Remote-User $user;
+error_page 401 =302 $redirection_url;
+```
+
+**Test** checks the snippet with nginx without saving it. **Save** checks it in a test host
+and in every host that uses it: when nginx rejects it, nothing is changed. A snippet that
+hosts use can't be deleted or renamed.
+
+Nothing is served without its snippets. If a snippet a host uses is gone (for example after
+the database was edited or restored), every request to that host gets a 503 until the snippet
+is created again or taken off the host; a custom location that uses it answers 503 on its own.
+The host's status shows it as an error. If the host's advanced configuration defines its own
+`location /`, the location part of the host's snippets would apply nowhere: such a save is
+refused, use a custom location at `/` instead.

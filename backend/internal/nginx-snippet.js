@@ -84,7 +84,10 @@ const assertSnippetValid = (data) => {
 		}
 		const problem = checkSnippetPart(text);
 		if (problem) {
-			throw new errs.ValidationError(`${PART_LABELS[part]}: ${problem.reason}.`);
+			const err = new errs.ValidationError(`${PART_LABELS[part]}: ${problem.reason}.`);
+			// the UI words it from the part and the code (too_long, unbalanced_braces, forbidden_directive)
+			err.details = { kind: "snippet_part", part, code: problem.code, detail: problem.reason };
+			throw err;
 		}
 	}
 };

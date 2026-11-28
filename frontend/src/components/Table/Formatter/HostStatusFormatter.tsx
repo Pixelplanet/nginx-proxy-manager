@@ -7,6 +7,7 @@ import type { HostMeta, UpstreamHealthTarget, UpstreamHostHealth } from "src/api
 import { useLocaleState } from "src/context";
 import { formatDateTime, intl, T } from "src/locale";
 import { getHostStatus, type HostState, isTranslatedCheckCode } from "src/modules/HostStatus";
+import { formatValueList } from "src/modules/UpstreamText";
 import { HostNginxError } from "../../NginxFeedback";
 import { LocationStatusDetail } from "../../StatusBadges";
 
@@ -98,7 +99,19 @@ export function HostStatusFormatter({ enabled, meta, health, onLogs }: Props) {
 			</Popover.Header>
 			<Popover.Body>
 				<ul className="list-unstyled mb-0">
-					{status.state === "error" ? (
+					{status.snippetsBlocked.length ? (
+						<li className="mb-2" data-testid="host-status-snippets-blocked">
+							<div className="fw-bold">
+								<T id="host-status.snippets-blocked" />
+							</div>
+							<div className="text-secondary text-break">
+								<T
+									id="snippets.blocked"
+									data={{ names: formatValueList(status.snippetsBlocked) }}
+								/>
+							</div>
+						</li>
+					) : status.state === "error" ? (
 						<li className="mb-2">
 							<div className="fw-bold">
 								{/* nginx may still serve the host with its previous config: then it isn't offline */}

@@ -68,6 +68,11 @@ const menuItems: MenuItem[] = [
 				permissionSection: DEAD_HOSTS,
 				permission: VIEW,
 			},
+			{
+				to: "/nginx/snippets",
+				label: "snippets",
+				permissionSection: ADMIN,
+			},
 		],
 	},
 	{

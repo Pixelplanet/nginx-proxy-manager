@@ -3,5 +3,6 @@ export * as Certificates from "./Certificates.md";
 export * as DeadHosts from "./DeadHosts.md";
 export * as ProxyHosts from "./ProxyHosts.md";
 export * as RedirectionHosts from "./RedirectionHosts.md";
+export * as Snippets from "./Snippets.md";
 export * as Streams from "./Streams.md";
 export * as DockerDiscovery from "./DockerDiscovery.md";

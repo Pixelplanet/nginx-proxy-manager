@@ -15,6 +15,7 @@ import { Button } from "src/components";
 import { intl, T } from "src/locale";
 import { showDeadHostModal, showProxyHostModal, showRedirectionHostModal, showStreamModal } from "src/modals";
 import { formatApiError, formatNginxError } from "src/modules/HostStatus";
+import { formatValueList } from "src/modules/UpstreamText";
 
 // Lists that show a host's status, refreshed after the configs were rewritten
 const INVALIDATIONS = [
@@ -62,7 +63,7 @@ const locationText = (location: NginxRegenerateLocation) => {
 	const detail = params.detail ? `\n${params.detail}` : "";
 	const id = location.code ? LOCATION_CHECK_KEYS[location.code] || `location-check.${location.code}` : "";
 	if (id && hasMessage(id)) {
-		return `${intl.formatMessage({ id }, { host: params.host ?? "" })}${detail}`;
+		return `${intl.formatMessage({ id }, { host: params.host ?? "", names: params.names ?? "" })}${detail}`;
 	}
 	const fallback = `location-status.${location.status}.default`;
 	if (!location.message && hasMessage(fallback)) {
@@ -71,8 +72,15 @@ const locationText = (location: NginxRegenerateLocation) => {
 	return location.message || location.status;
 };
 
-const warningText = (host: NginxRegenerateHost) =>
-	host.locations?.length ? host.locations.map((l) => `${l.path}: ${locationText(l)}`).join("\n") : host.message;
+const warningText = (host: NginxRegenerateHost) => {
+	const lines = [
+		...(host.snippetsBlocked?.length
+			? [intl.formatMessage({ id: "snippets.blocked" }, { names: formatValueList(host.snippetsBlocked) })]
+			: []),
+		...(host.locations || []).map((l) => `${l.path}: ${locationText(l)}`),
+	];
+	return lines.length ? lines.join("\n") : host.message;
+};
 
 const openHost = (host: NginxRegenerateHost) => {
 	switch (host.hostType) {

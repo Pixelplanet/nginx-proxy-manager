@@ -9,5 +9,6 @@ export * from "./LocationSuggestions";
 export * from "./LocationsFields";
 export * from "./NginxConfigField";
 export * from "./SSLCertificateField";
+export * from "./SnippetsField";
 export * from "./SSLOptionsFields";
 export * from "./UpstreamField";

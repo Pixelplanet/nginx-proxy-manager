@@ -17,6 +17,7 @@ export const SERVER_META_KEYS = [
 	"nginxLocations",
 	"nginxCheckedAt",
 	"nginxDetails",
+	"nginxSnippets",
 ] as const;
 
 export const stripServerMeta = (meta?: HostMeta | Record<string, any> | null): Record<string, any> => {
@@ -61,6 +62,24 @@ const UNSAFE_FIELD_KEYS: Record<string, string> = {
 // Where the error is, from the details' scope, area and file
 const nginxErrorWhere = (d: NginxConfigErrorDetails): string => {
 	const fmt = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+	if (d.context === "snippet" && d.snippetName) {
+		// saving a snippet: in one of its parts, in a host that uses it, or somewhere else
+		if ((d.area === "snippet_server" || d.area === "snippet_location") && typeof d.relativeLine === "number") {
+			return fmt("nginx-error.snippet-part-line", {
+				name: d.snippetName,
+				part: d.area === "snippet_server" ? "server" : "location",
+				line: d.relativeLine,
+			});
+		}
+		if (d.hostType && typeof d.hostId === "number") {
+			const type = HOST_TYPE_KEYS[d.hostType];
+			return fmt("nginx-error.snippet-host", {
+				name: d.snippetName,
+				host: `${type ? fmt(type) : d.hostType} #${d.hostId}`,
+			});
+		}
+		return fmt("nginx-error.snippet", { name: d.snippetName });
+	}
 	if (d.scope === "global") {
 		if (d.hostType && typeof d.hostId === "number") {
 			const type = HOST_TYPE_KEYS[d.hostType];
@@ -216,7 +235,7 @@ export const locationStatusText = (
 	const id = l.code ? LOCATION_CHECK_KEYS[l.code] || `location-check.${l.code}` : undefined;
 	if (hasMessage(id)) {
 		return {
-			text: intl.formatMessage({ id }, { host: params.host ?? "" }),
+			text: intl.formatMessage({ id }, { host: params.host ?? "", names: params.names ?? "" }),
 			detail: params.detail || null,
 		};
 	}
@@ -249,7 +268,13 @@ export interface HostStatusInfo {
 	nginxErr: string | null;
 	problemLocations: NginxLocationStatus[];
 	unhealthyTargets: UpstreamHealthTarget[];
+	// the host's own snippets that are missing or apply nowhere: nginx answers every request with 503
+	snippetsBlocked: string[];
 }
+
+/** The host's own snippets that block it (every request gets a 503), see NginxSnippetStatus.blocked */
+export const getSnippetsBlocked = (meta?: HostMeta | null): string[] =>
+	Array.isArray(meta?.nginxSnippets?.blocked) ? meta.nginxSnippets.blocked : [];
 
 export const getHostStatus = (
 	enabled: boolean,
@@ -257,7 +282,7 @@ export const getHostStatus = (
 	health?: UpstreamHostHealth | null,
 ): HostStatusInfo => {
 	if (!enabled) {
-		return { state: "disabled", nginxErr: null, problemLocations: [], unhealthyTargets: [] };
+		return { state: "disabled", nginxErr: null, problemLocations: [], unhealthyTargets: [], snippetsBlocked: [] };
 	}
 	const problemLocations = getProblemLocations(meta);
 	// A location nginx couldn't resolve or had to quarantine is already listed;
@@ -272,13 +297,19 @@ export const getHostStatus = (
 			),
 	);
 	if (meta?.nginxOnline === false) {
-		return { state: "error", nginxErr: meta.nginxErr || null, problemLocations, unhealthyTargets };
+		return { state: "error", nginxErr: meta.nginxErr || null, problemLocations, unhealthyTargets, snippetsBlocked: [] };
 	}
+	const snippetsBlocked = getSnippetsBlocked(meta);
 	return {
-		state: problemLocations.length || unhealthyTargets.length ? "warning" : "online",
+		state: snippetsBlocked.length
+			? "error"
+			: problemLocations.length || unhealthyTargets.length
+				? "warning"
+				: "online",
 		nginxErr: null,
 		problemLocations,
 		unhealthyTargets,
+		snippetsBlocked,
 	};
 };
 
@@ -306,7 +337,7 @@ export const sortByHostStatusWithHealth =
 
 /** Whether a successful save still needs the user's attention */
 export const hasSaveWarnings = (meta?: HostMeta | null) =>
-	meta?.nginxOnline === false || getProblemLocations(meta).length > 0;
+	meta?.nginxOnline === false || getProblemLocations(meta).length > 0 || getSnippetsBlocked(meta).length > 0;
 
 /**
  * Normalised form of a location path for duplicate detection: the modifier
