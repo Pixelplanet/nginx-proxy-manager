@@ -356,6 +356,33 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Stattdessen als benutzerdefinierten Pfad hinzufügen"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Erweiterte Konfiguration aus dem Container-Label von {name} — vor dem Speichern prüfen. Gespeichert wird erst, wenn du speicherst."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Nicht verwendet: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "nur ein Admin kann es verwenden"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "der Server erlaubt es nicht (NPM_LABEL_ADVANCED_CONFIG ist aus)"
+	},
+	"docker-labels.advanced-config.forbidden-directive": {
+		"defaultMessage": "es schreibt in von NPM verwaltete Dateien oder bindet sie ein"
+	},
+	"docker-labels.advanced-config.include": {
+		"defaultMessage": "include ist in einem Label nicht erlaubt"
+	},
+	"docker-labels.advanced-config.lua": {
+		"defaultMessage": "Lua ist in einem Label nicht erlaubt"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "es ist länger als 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "seine geschweiften Klammern sind nicht ausgeglichen"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "Domain belegt"
 	},
@@ -379,6 +406,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Erwartet, unter {path} bereitgestellt zu werden (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "Dieser Container möchte Snippets (npm.snippets): nur ein Admin kann sie hinzufügen."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Aus npm.snippets nicht verwendet (kein solches Snippet oder ungültiger Name): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Von einem Weiterleitungs-Host verwendet: zuerst ändern oder entfernen} dead_host {Von einem 404-Host verwendet: zuerst ändern oder entfernen} other {Von einem Proxy-Host verwendet}}."

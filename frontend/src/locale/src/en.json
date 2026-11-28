@@ -356,6 +356,33 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Add as custom location instead"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Advanced configuration from the container label of {name} — review it before saving. Nothing is saved until you save."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Not used: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "only an admin can use it"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "the server doesn't allow it (NPM_LABEL_ADVANCED_CONFIG is off)"
+	},
+	"docker-labels.advanced-config.forbidden-directive": {
+		"defaultMessage": "it writes to or includes files that NPM manages"
+	},
+	"docker-labels.advanced-config.include": {
+		"defaultMessage": "include is not allowed in a label"
+	},
+	"docker-labels.advanced-config.lua": {
+		"defaultMessage": "Lua is not allowed in a label"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "it is longer than 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "its curly braces are not balanced"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "domain in use"
 	},
@@ -379,6 +406,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Expects to be served under {path} (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "This container asks for snippets (npm.snippets): only an admin can add them."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Not used from npm.snippets (no such snippet, or not a valid name): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Used by a redirection host: change or remove it first} dead_host {Used by a 404 host: change or remove it first} other {Used by a proxy host}}."

@@ -81,6 +81,12 @@ labels:
   zum Beispiel `/api/` der Domain seines Frontends (mit `npm.domain` auf diese Domain)
 - `npm.forward_path`: der Pfad, der an den Container geht: `/` entfernt den Pfad der Location,
   ohne das Label geht der Anfragepfad unverändert weiter
+- `npm.snippets`: Namen von Snippets für den Host (oder, mit `npm.path`, für seinen
+  benutzerdefinierten Pfad), getrennt durch Kommas oder Leerzeichen. Nur für Admins: die
+  Snippets müssen in NPM angelegt sein
+- `npm.advanced_config`: nginx-Konfiguration für die erweiterte Konfiguration des Hosts (oder
+  des Pfads). Nur wenn der Server `NPM_LABEL_ADVANCED_CONFIG=true` setzt (standardmäßig aus),
+  nur für Admins, höchstens 16 KiB, ohne Lua und ohne `include`
 
 Schalter nehmen `true` oder `false`. Docker liest Labels beim Erstellen eines Containers,
 also den Container nach einer Änderung neu erstellen und dann die Vorschläge aktualisieren.
@@ -93,6 +99,19 @@ Ein Container mit `npm.path` ist ein benutzerdefinierter Pfad des Hosts für sei
 „belegt“. In einem benutzerdefinierten Pfad gewählt, trägt er den Pfad (wenn leer) und den
 Ziel-Pfad ein. Bei einem Host mit einer seiner Domains bietet der Reiter „Benutzerdefinierte
 Pfade“ ihn als fertigen Pfad an, der sich mit einem Klick hinzufügen lässt.
+
+Snippets und erweiterte Konfiguration aus Labels werden nur für Admins eingetragen, bei einem
+neuen Host (oder in den benutzerdefinierten Pfad eines `npm.path`-Containers) und nur, wenn das
+Feld noch leer ist. Namen, zu denen es kein Snippet gibt, werden als nicht verwendet angezeigt;
+Snippets legt ein Admin auf der Seite „Snippets“ (Menü Hosts) an. Erweiterte Konfiguration aus
+einem Label erscheint mit einer Warnung: prüfe sie vor dem Speichern, ohne dich wird nichts
+gespeichert.
+
+```yaml
+labels:              # Single Sign-on über das Snippet „authelia“
+  npm.domain: "app.example.com"
+  npm.snippets: "authelia"
+```
 
 ```yaml
 labels:              # die API von app.example.com unter /api/, ohne das Präfix

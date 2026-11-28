@@ -356,6 +356,33 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Thêm làm đường dẫn tùy chỉnh thay thế"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Cấu hình nâng cao từ nhãn container của {name} — hãy xem lại trước khi lưu. Chưa có gì được lưu cho đến khi bạn lưu."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Không dùng: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "chỉ quản trị viên mới dùng được"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "máy chủ không cho phép (NPM_LABEL_ADVANCED_CONFIG đang tắt)"
+	},
+	"docker-labels.advanced-config.forbidden-directive": {
+		"defaultMessage": "nó ghi vào hoặc chèn các tệp do NPM quản lý"
+	},
+	"docker-labels.advanced-config.include": {
+		"defaultMessage": "không cho phép include trong nhãn"
+	},
+	"docker-labels.advanced-config.lua": {
+		"defaultMessage": "không cho phép Lua trong nhãn"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "dài hơn 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "dấu ngoặc nhọn không cân bằng"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "tên miền đã dùng"
 	},
@@ -379,6 +406,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Cần được phục vụ dưới đường dẫn {path} (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "Container này yêu cầu đoạn cấu hình (npm.snippets): chỉ quản trị viên mới thêm được."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Không dùng từ npm.snippets (không có đoạn cấu hình này hoặc tên không hợp lệ): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Đang được một máy chủ chuyển hướng dùng: hãy thay đổi hoặc xóa nó trước} dead_host {Đang được một máy chủ 404 dùng: hãy thay đổi hoặc xóa nó trước} other {Đang được một máy chủ proxy dùng}}."

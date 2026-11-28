@@ -12,7 +12,7 @@ import CodeEditor from "@uiw/react-textarea-code-editor";
 import cn from "classnames";
 import { useField, useFormikContext } from "formik";
 import { useEffect, useRef, useState } from "react";
-import type { NginxLocationStatus, ProxyLocation } from "src/api/backend";
+import type { NginxLocationStatus, ProxyLocation, UpstreamCandidate } from "src/api/backend";
 import { useUpstreamCheck } from "src/hooks";
 import { intl, T } from "src/locale";
 import { isVariableHost, locationDuplicateKey, locationHostPart, normaliseLocationPath } from "src/modules/HostStatus";
@@ -22,12 +22,21 @@ import styles from "./LocationsFields.module.css";
 import {
 	type LocationPicked,
 	LocationSuggestionsPanel,
+	locationLabelFill,
 	locationPickFill,
 	suggestionTarget,
 	useLocationSuggestions,
 } from "./LocationSuggestions";
 import { SnippetsReadOnly, SnippetsSelect } from "./SnippetsField";
-import { UpstreamField, usePrefillGuard } from "./UpstreamField";
+import {
+	isLocationContainer,
+	LabelConfigBanner,
+	LabelExtrasHint,
+	type LabelPrefillPrevious,
+	labelAdvancedConfig,
+	UpstreamField,
+	usePrefillGuard,
+} from "./UpstreamField";
 
 // Below this many locations the list is short enough to scan by eye, and the
 // filter would only take up space.
@@ -162,14 +171,20 @@ interface Props {
 	highlightIndex?: number | null;
 	// Only admins may change the advanced config of a location
 	allowAdvanced?: boolean;
-	// Only admins may change the snippets of a location
+	// Only admins may change the snippets of a location (and get them, or advanced config, from container labels)
 	allowSnippets?: boolean;
 	// No edits while a save is in flight: the modal resets the form to the submitted values afterwards
 	readOnly?: boolean;
 	// Offer the ready-made locations of discovered containers (npm.path) for the form's domain names
 	suggestLocations?: boolean;
 	// A location to add from outside (a container picked as the host's forward host); added once per `seq`
-	addRequest?: { seq: number; location: ProxyLocation } | null;
+	addRequest?: { seq: number; location: ProxyLocation; candidate?: UpstreamCandidate } | null;
+}
+
+// The advanced config a container's npm.advanced_config label filled into a location, see LabelConfigBanner
+interface LabelConfig {
+	host: string;
+	text: string;
 }
 export function LocationsFields({
 	initialValues,
@@ -188,6 +203,7 @@ export function LocationsFields({
 	const [advVisible, setAdvVisible] = useState<number[]>([]);
 	const [touched, setTouched] = useState<string[]>([]);
 	const [filter, setFilter] = useState("");
+	const [labelConfigs, setLabelConfigs] = useState<Record<number, LabelConfig>>({});
 	// The rows as last changed: one event can make several changes before the next render (picking a container
 	// sets the host, then its port and scheme), and each change has to build on the one before
 	const latestRows = useRef(rows);
@@ -285,10 +301,31 @@ export function LocationsFields({
 		setFieldValue(name, values);
 	};
 
-	const handleAdd = (value: ProxyLocation = blankItem) => {
+	// Shows the banner for advanced config from a label, with the editor open so it can be reviewed
+	const setLabelConfig = (id: number, config: LabelConfig | null) => {
+		setLabelConfigs((prev) => {
+			const next = { ...prev };
+			if (config) next[id] = config;
+			else delete next[id];
+			return next;
+		});
+		if (config) setAdvVisible((prev) => (prev.includes(id) ? prev : [...prev, id]));
+	};
+
+	const handleAdd = (value: ProxyLocation = blankItem, candidate?: UpstreamCandidate) => {
 		if (readOnly) return;
 		const id = nextId.current++;
-		updateRows([...latestRows.current, { id, value }]);
+		// snippets and advanced config from labels are for admins only
+		let row = value;
+		if (candidate && !allowSnippets) {
+			const { snippets: _snippets, ...rest } = value;
+			row = { ...rest, advancedConfig: "" };
+		}
+		updateRows([...latestRows.current, { id, value: row }]);
+		const labelText = candidate && allowSnippets ? labelAdvancedConfig(candidate.suggestion) : "";
+		if (candidate && labelText && row.advancedConfig === labelText) {
+			setLabelConfig(id, { host: candidate.host, text: labelText });
+		}
 		// A new location starts empty (or comes from a container's labels), so open it and make sure an active
 		// filter doesn't hide the row that was just added.
 		setExpanded((prev) => [...prev, id]);
@@ -298,7 +335,11 @@ export function LocationsFields({
 
 	const suggestions = useLocationSuggestions(suggestLocations);
 	const suggestionsPanel = (
-		<LocationSuggestionsPanel suggestions={suggestions} onAdd={(l) => handleAdd(l)} disabled={readOnly} />
+		<LocationSuggestionsPanel
+			suggestions={suggestions}
+			onAdd={(l, candidate) => handleAdd(l, candidate)}
+			disabled={readOnly}
+		/>
 	);
 
 	const lastAddSeq = useRef(addRequest?.seq ?? null);
@@ -306,7 +347,7 @@ export function LocationsFields({
 	useEffect(() => {
 		if (!addRequest || addRequest.seq === lastAddSeq.current) return;
 		lastAddSeq.current = addRequest.seq;
-		handleAdd(addRequest.location);
+		handleAdd(addRequest.location, addRequest.candidate);
 	}, [addRequest]);
 
 	const handleRemove = (id: number) => {
@@ -408,6 +449,8 @@ export function LocationsFields({
 							isOpen={expanded.includes(row.id)}
 							allowAdvanced={allowAdvanced}
 							allowSnippets={allowSnippets}
+							labelConfig={labelConfigs[row.id]}
+							onLabelConfig={(config) => setLabelConfig(row.id, config)}
 							isAdvVisible={allowAdvanced && advVisible.includes(row.id)}
 							isHighlighted={row.id === highlightedId}
 							hasErrors={!!errors && (submitCount > 0 || touched.some((t) => t.startsWith(`${row.id}.`)))}
@@ -444,6 +487,8 @@ interface CardProps {
 	isOpen: boolean;
 	allowAdvanced: boolean;
 	allowSnippets: boolean;
+	labelConfig?: LabelConfig;
+	onLabelConfig: (config: LabelConfig | null) => void;
 	isAdvVisible: boolean;
 	isHighlighted: boolean;
 	hasErrors: boolean;
@@ -464,6 +509,8 @@ function LocationCard({
 	isOpen,
 	allowAdvanced,
 	allowSnippets,
+	labelConfig,
+	onLabelConfig,
 	isAdvVisible,
 	isHighlighted,
 	hasErrors,
@@ -485,6 +532,10 @@ function LocationCard({
 	const guardPrefill = usePrefillGuard();
 	// The path and forward path an earlier pick filled in (npm.path / npm.forward_path), which a later pick may replace
 	const pickedPaths = useRef<LocationPicked>({});
+	// The snippets and advanced config an earlier pick filled in (npm.snippets / npm.advanced_config)
+	const pickedLabels = useRef<LabelPrefillPrevious>({});
+	// The container picked last, for the hint about what its labels left out
+	const [lastPick, setLastPick] = useState<UpstreamCandidate | null>(null);
 	const bodyId = `location-body-${row.id}`;
 
 	// Check reachability once the card has been opened, and keep showing the
@@ -686,12 +737,31 @@ function LocationCard({
 										if (prefill.scheme) changes.forwardScheme = prefill.scheme;
 										if (fill.path !== undefined) changes.path = fill.path;
 										if (fill.forwardHost !== undefined) changes.forwardHost = fill.forwardHost;
+										if (allowSnippets) {
+											const labels = locationLabelFill(candidate, item, pickedLabels.current);
+											pickedLabels.current = labels.picked;
+											if (labels.changes.snippets) changes.snippets = labels.changes.snippets;
+											if (typeof labels.changes.advancedConfig === "string") {
+												changes.advancedConfig = labels.changes.advancedConfig;
+												onLabelConfig(
+													labels.changes.advancedConfig
+														? { host: candidate.host, text: labels.changes.advancedConfig }
+														: null,
+												);
+											}
+										}
+										setLastPick(isLocationContainer(candidate.suggestion) ? candidate : null);
 										if (Object.keys(changes).length) onChanges(changes);
 									}}
 								/>
 								{hostError ? <div className="invalid-feedback">{hostError}</div> : null}
 							</div>
 						</div>
+						{lastPick && lastPick.host === locationHostPart(item.forwardHost) ? (
+							<div className="col-12">
+								<LabelExtrasHint suggestion={lastPick.suggestion} />
+							</div>
+						) : null}
 						<div className="col-sm-4 col-md-4 col-lg-3">
 							<div className="mb-3">
 								<label className="form-label text-nowrap" htmlFor={`location-forwardPort-${row.id}`}>
@@ -745,6 +815,9 @@ function LocationCard({
 					) : (
 						<SnippetsReadOnly names={item.snippets} />
 					)}
+					{labelConfig && item.advancedConfig === labelConfig.text ? (
+						<LabelConfigBanner host={labelConfig.host} />
+					) : null}
 					{isAdvVisible && (
 						<div className="">
 							<CodeEditor

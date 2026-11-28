@@ -356,6 +356,33 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Adicionar como location personalizada"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Configuração avançada do rótulo do contêiner {name} — revise antes de salvar. Nada é salvo até você salvar."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Não usado: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "só um administrador pode usá-lo"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "o servidor não permite (NPM_LABEL_ADVANCED_CONFIG está desligado)"
+	},
+	"docker-labels.advanced-config.forbidden-directive": {
+		"defaultMessage": "ele grava em ou inclui arquivos gerenciados pelo NPM"
+	},
+	"docker-labels.advanced-config.include": {
+		"defaultMessage": "include não é permitido em um rótulo"
+	},
+	"docker-labels.advanced-config.lua": {
+		"defaultMessage": "Lua não é permitido em um rótulo"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "é maior que 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "suas chaves não estão balanceadas"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "domínio em uso"
 	},
@@ -379,6 +406,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Espera ser servido em {path} (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "Este contêiner pede trechos (npm.snippets): só um administrador pode adicioná-los."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Não usados de npm.snippets (trecho inexistente ou nome inválido): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Usado por um host de redirecionamento: altere-o ou remova-o primeiro} dead_host {Usado por um host 404: altere-o ou remova-o primeiro} other {Usado por um proxy host}}."

@@ -342,6 +342,16 @@ export interface UpstreamProviderStatus {
  * the form when the container is picked as forward host.
  * `domainNames` is empty when the container has no valid npm.domain label.
  */
+export type LabelAdvancedConfigStatus =
+	| "ok"
+	| "disabled"
+	| "admin_only"
+	| "too_long"
+	| "lua"
+	| "include"
+	| "forbidden_directive"
+	| "unbalanced_braces";
+
 export interface UpstreamSuggestion {
 	domainNames: string[];
 	forwardScheme: "http" | "https";
@@ -361,6 +371,15 @@ export interface UpstreamSuggestion {
 	locationForwardPath?: string | null;
 	// npm.path / npm.forward_path values that were refused, as "label=value"
 	ignoredPaths?: string[];
+	// npm.snippets: names of existing snippets (admins only), and the other names of the label (admins only)
+	snippets?: string[];
+	ignoredSnippets?: string[];
+	// npm.snippets is set but the user isn't an admin: an admin has to add them
+	snippetsAdminOnly?: boolean;
+	// npm.advanced_config: the label's nginx config, for admins only, when the server allows it and it passed the
+	// checks; advancedConfigStatus says why it is missing (null: no such label)
+	advancedConfig?: string | null;
+	advancedConfigStatus?: LabelAdvancedConfigStatus | null;
 	// a host (visible to the user) already serving one of the domains: the forward host picker marks the
 	// container and doesn't fill the domains in. Always null for a container with locationPath.
 	existingHostId: number | null;

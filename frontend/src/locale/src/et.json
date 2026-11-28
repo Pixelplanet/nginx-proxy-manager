@@ -356,6 +356,33 @@
 	"docker-labels.add-as-location": {
 		"defaultMessage": "Lisa hoopis kohandatud asukohana"
 	},
+	"docker-labels.advanced-config-banner": {
+		"defaultMessage": "Täpsem konfiguratsioon konteineri {name} sildist — vaata see enne salvestamist üle. Midagi ei salvestata enne, kui salvestad."
+	},
+	"docker-labels.advanced-config-ignored": {
+		"defaultMessage": "Ei kasutatud: npm.advanced_config, {reason}"
+	},
+	"docker-labels.advanced-config.admin-only": {
+		"defaultMessage": "seda saab kasutada ainult administraator"
+	},
+	"docker-labels.advanced-config.disabled": {
+		"defaultMessage": "server ei luba seda (NPM_LABEL_ADVANCED_CONFIG on väljas)"
+	},
+	"docker-labels.advanced-config.forbidden-directive": {
+		"defaultMessage": "see kirjutab NPM-i hallatavatesse failidesse või lisab neid"
+	},
+	"docker-labels.advanced-config.include": {
+		"defaultMessage": "include pole sildis lubatud"
+	},
+	"docker-labels.advanced-config.lua": {
+		"defaultMessage": "Lua pole sildis lubatud"
+	},
+	"docker-labels.advanced-config.too-long": {
+		"defaultMessage": "see on pikem kui 16 KiB"
+	},
+	"docker-labels.advanced-config.unbalanced-braces": {
+		"defaultMessage": "selle looksulud ei ole tasakaalus"
+	},
 	"docker-labels.badge": {
 		"defaultMessage": "domeen kasutusel"
 	},
@@ -379,6 +406,12 @@
 	},
 	"docker-labels.path-title": {
 		"defaultMessage": "Eeldab, et seda serveeritakse aadressil {path} (npm.path)"
+	},
+	"docker-labels.snippets-admin-only": {
+		"defaultMessage": "See konteiner soovib koodilõike (npm.snippets): neid saab lisada ainult administraator."
+	},
+	"docker-labels.snippets-ignored": {
+		"defaultMessage": "Sildist npm.snippets ei kasutatud (sellist koodilõiku pole või nimi on vigane): {names}"
 	},
 	"docker-labels.used-by": {
 		"defaultMessage": "{type, select, redirection_host {Kasutusel ümbersuunamise hostis: muuda või eemalda see enne} dead_host {Kasutusel 404 hostis: muuda või eemalda see enne} other {Kasutusel proxy-hostis}}."
