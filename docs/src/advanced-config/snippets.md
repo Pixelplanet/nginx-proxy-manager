@@ -66,6 +66,8 @@ also can't take requests away from a snippet:
 - No location may be added that would get the requests for a location of the snippets' server parts (the auth
   subrequest): on a host that uses such a snippet, no regex location, and no location within the path of one
   (`= /internal/authelia/authz`, `/outpost.goauthentik.io/auth`). Named locations are always fine.
+- The access list of a host with snippets, and of a custom location that gets snippets, can't be changed
+  either (see [Access lists](#access-lists)).
 
 A location that was already there (added by an administrator) stays as it is.
 
@@ -95,6 +97,15 @@ The host's status names each of these. A save that would cause one of them is re
 administrators), so they only show up for configurations saved before or outside NPM. At startup, the hosts
 that use snippets are regenerated when their config was written by an older version or one of these checks
 fails, also with `NPM_RECONCILE_ON_START=false`.
+
+## Access lists
+
+With snippets an access list can only restrict further. In every location that gets a snippet's location part,
+the access list is rendered with `satisfy all`, also when the list says **Satisfy Any**: an `auth_request` and
+the list's allow rules both run in nginx's access phase, and with `satisfy any` a client the list allows
+(`allow all`, an IP range) would get in without logging in. So a request must pass the list and the snippet.
+Users who aren't administrators can't change the access list of a host with snippets or of a custom location
+that gets snippets.
 
 ## A snippet that is gone: nothing is served without it
 

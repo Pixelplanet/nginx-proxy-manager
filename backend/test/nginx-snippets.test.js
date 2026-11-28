@@ -2,6 +2,7 @@
 // (lib/nginx-snippets.js), and what the npm.snippets / npm.advanced_config labels offer to whom
 // (lib/upstream/docker.js, applyLabelPolicy() in lib/upstream/candidates.js).
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { createIncludeReader } from "../lib/nginx-includes.js";
 import { preflightLocation, prepareLocation } from "../lib/nginx-locations.js";
@@ -9,6 +10,7 @@ import {
 	ASSET_CACHE_PATH,
 	advancedDefinesLocation,
 	checkLabelAdvancedConfig,
+	checkLocationAccessListChange,
 	checkLocationSnippetChange,
 	checkServerLocationShadowing,
 	checkServerPartLocations,
@@ -29,6 +31,7 @@ import {
 } from "../lib/nginx-snippets.js";
 import { applyLabelPolicy } from "../lib/upstream/candidates.js";
 import { containersToCandidates, parseNpmLabels } from "../lib/upstream/docker.js";
+import utils from "../lib/utils.js";
 
 const SERVER =
 	"location ^~ /internal/authelia/authz {\n  internal;\n  proxy_pass http://authelia:9091/api/authz/auth-request;\n}";
@@ -655,7 +658,7 @@ describe("render-time snippet enforcement (findSnippetConflicts)", () => {
 		assert.equal(host.npm_snippets_guard, "");
 	});
 
-	it("marks the config of a host that uses snippets", () => {
+	it("marks the config of a host with snippets and makes access lists satisfy all where snippets apply", () => {
 		const host = expand({
 			locations: [
 				loc("/admin", { snippets: ["authelia"] }),
@@ -664,6 +667,79 @@ describe("render-time snippet enforcement (findSnippetConflicts)", () => {
 			],
 		});
 		assert.equal(host.npm_snippets_guard, SNIPPETS_GUARD_MARKER);
+		assert.equal(host.npm_snippets_satisfy_all, false);
+		assert.equal(host.locations[0].npm_snippets_satisfy_all, true);
+		assert.equal(host.locations[1].npm_snippets_satisfy_all, undefined);
+		const onHost = expand({ snippets: ["authelia"], locations: [loc("/open")] });
+		assert.equal(onHost.npm_snippets_satisfy_all, true);
+		assert.equal(onHost.locations[0].npm_snippets_satisfy_all, true);
+		// a snippet without a location part sets no auth
+		assert.equal(expand({ snippets: ["server-only"], locations: [] }).npm_snippets_satisfy_all, false);
+	});
+});
+
+describe("access lists where snippets apply (_access.conf)", () => {
+	const engine = utils.getRenderEngine();
+	const template = fs.readFileSync(new URL("../templates/_access.conf", import.meta.url), "utf8");
+	const render = (ctx) =>
+		engine.parseAndRender(template, {
+			access_list_id: 3,
+			access_list: {
+				satisfy_any: true,
+				pass_auth: false,
+				items: [],
+				clients: [{ address: "all", directive: "allow" }],
+			},
+			...ctx,
+		});
+	const satisfy = (text) => text.match(/^\s*satisfy \w+;/gm).map((l) => l.trim());
+
+	it("renders satisfy all instead of satisfy any (rv3 N3): the list can only restrict further", async () => {
+		assert.deepEqual(satisfy(await render({})), ["satisfy any;"]);
+		assert.deepEqual(satisfy(await render({ npm_snippets_satisfy_all: true })), ["satisfy all;"]);
+		assert.deepEqual(
+			satisfy(
+				await render({
+					npm_snippets_satisfy_all: true,
+					access_list: { satisfy_any: false, items: [], clients: [] },
+				}),
+			),
+			["satisfy all;"],
+		);
+	});
+
+	it("keeps a non-admin's location access lists on hosts and locations with snippets", () => {
+		const saved = [
+			{ path: "/admin", snippets: ["authelia"], access_list_id: 2 },
+			{ path: "/open", access_list_id: 0 },
+		];
+		const check = (incoming, hostSnippets = false) =>
+			checkLocationAccessListChange(incoming, structuredClone(saved), hostSnippets);
+		assert.equal(check([{ path: "/admin", access_list_id: 5 }, { path: "/open" }]), true);
+		assert.equal(check([{ path: '"/admin"', access_list_id: 0 }]), true);
+		assert.equal(
+			check([
+				{ path: "/admin", access_list_id: 2 },
+				{ path: "/open", access_list_id: 5 },
+			]),
+			false,
+		);
+		assert.equal(
+			check(
+				[
+					{ path: "/admin", access_list_id: 2 },
+					{ path: "/open", access_list_id: 5 },
+				],
+				true,
+			),
+			true,
+		);
+		// omitted: kept
+		const incoming = [{ path: "/admin" }];
+		assert.equal(checkLocationAccessListChange(incoming, structuredClone(saved), false), false);
+		assert.equal(incoming[0].access_list_id, 2);
+		// a new location may get any list
+		assert.equal(check([{ path: "/new", access_list_id: 5 }], true), false);
 	});
 });
 

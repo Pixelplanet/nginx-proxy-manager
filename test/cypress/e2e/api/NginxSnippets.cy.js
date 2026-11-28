@@ -569,7 +569,51 @@ describe('Nginx snippets', () => {
 						expect(data.error.code).to.equal(400);
 						expect(data.error.message_i18n).to.equal('snippets.conflict-refused');
 					});
-					cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+					// an access list with "satisfy any" and "allow all" can only restrict further where a snippet
+					// applies (satisfy all): still the login, and a user can't change the list there
+					cy.task('backendApiPost', {
+						token: token,
+						path:  '/api/nginx/access-lists',
+						data:  {
+							name:        'cy-sso-open',
+							satisfy_any: true,
+							pass_auth:   false,
+							items:       [],
+							clients:     [{ address: 'all', directive: 'allow' }],
+						},
+					}).then((list) => {
+						cy.task('backendApiPut', {
+							token:         userToken,
+							path:          `/api/nginx/proxy-hosts/${host.id}`,
+							data:          { locations: [location('^~ /admin', { ...sso, snippets: ['cy-sso'], access_list_id: list.id })] },
+							returnOnError: true,
+						}).then((data) => {
+							expect(data.error.code).to.equal(403);
+						});
+						cy.task('backendApiPut', {
+							token: token,
+							path:  `/api/nginx/proxy-hosts/${host.id}`,
+							data:  { access_list_id: list.id, locations: [location('^~ /admin', { ...sso, snippets: ['cy-sso'], access_list_id: list.id })] },
+						}).then((data) => {
+							expect(data.meta.nginx_online).to.equal(true);
+							expect(data.meta.nginx_snippets.shadowed).to.deep.equal([]);
+						});
+						cy.task('backendApiGet', {
+							token: token,
+							path:  `/api/nginx/proxy-hosts/${host.id}`,
+						}).then((data) => {
+							cy.validateSwaggerSchema('get', 200, '/nginx/proxy-hosts/{hostID}', data);
+						});
+						cy.waitUntil(() => fetch('cy-sso-loc.example.com', '/').then((r) => r.status === 200), { timeout: 15000, interval: 500 });
+						fetch('cy-sso-loc.example.com', '/admin/users').then((r) => {
+							expect(r.status).to.equal(302);
+						});
+						fetch('cy-sso-loc.example.com', '/admin/users', [good]).then((r) => {
+							expect(r.status).to.equal(200);
+						});
+						cy.task('backendApiDelete', { token: token, path: `/api/nginx/proxy-hosts/${host.id}` });
+						cy.task('backendApiDelete', { token: token, path: `/api/nginx/access-lists/${list.id}` });
+					});
 				});
 				cy.task('backendApiDelete', { token: token, path: `/api/nginx/snippets/${snippet.id}` });
 			});

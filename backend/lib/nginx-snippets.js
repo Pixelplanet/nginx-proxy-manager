@@ -725,6 +725,8 @@ const advancedDefinesLocation = (advanced, includes = null) => {
  *   read as nginx reads them): the location is quarantined (npm_snippet_conflict, see preflightLocation() in
  *   lib/nginx-locations.js), or the whole host is blocked when NPM generates it (the asset cache location). Listed
  *   as shadowed.
+ * - every location that gets snippet location parts renders its access list with `satisfy all`
+ *   (npm_snippets_satisfy_all, see templates/_access.conf): with snippets an access list can only restrict further
  *
  * @param   {Object}   host       proxy host row (advanced_config, snippets, locations)
  * @param   {Map<String, Object>} snippets  the existing snippets by name ({server_config, location_config})
@@ -734,7 +736,7 @@ const advancedDefinesLocation = (advanced, includes = null) => {
  * @param   {Object}   [opts.includes]  from createIncludeReader() (lib/nginx-includes.js): the files the server
  *                                      parts include are checked too, see checkServerPartLocations()
  * @returns {Object} a copy with advanced_config, locations, npm_snippets_location, npm_snippets_blocked,
- *          npm_snippets_guard and npm_snippets ({applied, missing, unplaced, refused,
+ *          npm_snippets_satisfy_all, npm_snippets_guard and npm_snippets ({applied, missing, unplaced, refused,
  *          blocked, shadowed}: blocked = the host's missing and unplaced names, every refused one and those of
  *          the asset_cache conflicts, empty unless the whole host is blocked; shadowed: findSnippetConflicts()) set
  */
@@ -811,6 +813,9 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 		const changes = {};
 		if (lines.length) {
 			changes.advanced_config = appendLines(loc.advanced_config, lines);
+			// an access list with "satisfy any" would let a request through that only passes the list's allow
+			// rules, without the snippet's auth_request (both run in the access phase): see templates/_access.conf
+			changes.npm_snippets_satisfy_all = true;
 		}
 		if (absent.length) {
 			changes.npm_missing_snippets = absent;
@@ -835,6 +840,7 @@ const expandHostSnippets = (host, snippets, opts = {}) => {
 
 	const unplaced = opts.advancedHasLocation ? hostLocationNames : [];
 	out.npm_snippets_location = hostLocationNames.map((name) => includeLine(name, "location")).join("\n    ");
+	out.npm_snippets_satisfy_all = hostLocationNames.length > 0;
 	out.npm_snippets_guard = snippetNamesOfHost(host).length ? SNIPPETS_GUARD_MARKER : "";
 	const blocked = normaliseSnippetList([
 		...hostNames.filter((name) => !snippets.has(name)),
@@ -1060,6 +1066,45 @@ const checkServerLocationShadowing = (locations, saved, serverLocations) => {
 };
 
 /**
+ * For a user who isn't an admin: the access lists of a host's custom locations that carry snippets (their own, or
+ * all of them when the host has snippets) stay as they are. With snippets an access list can only restrict
+ * further (`satisfy all`, see templates/_access.conf), but which list applies there is the admin's choice, like the
+ * snippets themselves. Locations are matched as in checkLocationSnippetChange(); an omitted access list is kept.
+ *
+ * @param   {Array}   locations  incoming; omitted access lists are filled in
+ * @param   {Array}   [saved]    the host's saved locations
+ * @param   {boolean} hostSnippets  the host has snippets of its own
+ * @returns {boolean} true when an access list would change
+ */
+const checkLocationAccessListChange = (locations, saved, hostSnippets) => {
+	const existing = Array.isArray(saved) ? saved : [];
+	const keyed = new Map();
+	for (const loc of existing) {
+		const key = locationKey(loc?.path);
+		keyed.set(key, [...(keyed.get(key) || []), loc]);
+	}
+	const seen = new Map();
+	const listOf = (loc) => Number.parseInt(loc?.access_list_id ?? 0, 10) || 0;
+	for (const loc of Array.isArray(locations) ? locations : []) {
+		const key = locationKey(loc?.path);
+		const n = seen.get(key) || 0;
+		seen.set(key, n + 1);
+		const old = (keyed.get(key) || [])[n];
+		if (!old || !(hostSnippets || normaliseSnippetList(old.snippets).length)) {
+			continue;
+		}
+		if (typeof loc.access_list_id === "undefined") {
+			if (typeof old.access_list_id !== "undefined") {
+				loc.access_list_id = old.access_list_id;
+			}
+		} else if (listOf(loc) !== listOf(old)) {
+			return true;
+		}
+	}
+	return false;
+};
+
+/**
  * @param   {{path: String, by: String, reason: String}} conflict  from findSnippetConflicts()
  * @returns {String} in English, for API errors and logs
  */
@@ -1096,6 +1141,7 @@ export {
 	ASSET_CACHE_PATH,
 	advancedDefinesLocation,
 	checkLabelAdvancedConfig,
+	checkLocationAccessListChange,
 	checkLocationSnippetChange,
 	checkServerLocationShadowing,
 	checkServerPartLocations,

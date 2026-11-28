@@ -1035,6 +1035,24 @@ describe("render-time snippet enforcement", () => {
 		forward_port: 80,
 		...extra,
 	});
+	const accessList = async (satisfyAny) => {
+		const [listId] = await db("access_list").insert({
+			owner_user_id: 1,
+			name: `open${nextHostId++}`,
+			satisfy_any: satisfyAny ? 1 : 0,
+			pass_auth: 0,
+			meta: "{}",
+			...ts,
+		});
+		await db("access_list_client").insert({
+			access_list_id: listId,
+			address: "all",
+			directive: "allow",
+			meta: "{}",
+			...ts,
+		});
+		return listId;
+	};
 
 	before(async () => {
 		if (!(await internalSnippet.getAll(access)).some((s) => s.name === "authelia")) {
@@ -1156,6 +1174,62 @@ describe("render-time snippet enforcement", () => {
 		assert.deepEqual(meta.nginx_snippets.blocked, ["authelia"]);
 		assert.equal(meta.nginx_snippets.shadowed[0].reason, "asset_cache");
 		assert.match(file(`/data/nginx/proxy_host/${id}.conf`), /^\s*return 503;$/m);
+	});
+
+	it("makes access lists satisfy all where snippets apply (rv3 N3), also after the list is switched to satisfy any", async () => {
+		const anyList = await accessList(true);
+		const onLocation = await insertHost({
+			locations: [loc("/admin", { snippets: ["authelia"], access_list_id: anyList }), loc("/open")],
+		});
+		const onHost = await insertHost({ snippets: ["authelia"], access_list_id: anyList, locations: [loc("/api")] });
+		const plain = await insertHost({ access_list_id: anyList });
+		const text1 = await writeHostConfig(onLocation);
+		assert.match(statementsOf(text1, "location /admin {"), /satisfy all;/);
+		assert.doesNotMatch(statementsOf(text1, "location /admin {"), /satisfy any;/);
+		const text2 = await writeHostConfig(onHost);
+		for (const open of ["location / {", "location /api {"]) {
+			assert.match(statementsOf(text2, open), /satisfy all;/, open);
+			assert.doesNotMatch(statementsOf(text2, open), /satisfy any;/, open);
+		}
+		// without snippets the list stays as it is
+		assert.match(await writeHostConfig(plain), /satisfy any;/);
+
+		// a list switched to satisfy any later (its update regenerates the hosts that use it, see
+		// internal/access-list.js; checked on real nginx by snrv2/rv4.sh): still satisfy all there
+		const laterList = await accessList(false);
+		const later = await insertHost({ snippets: ["authelia"], access_list_id: laterList });
+		await db("access_list").where("id", laterList).update({ satisfy_any: 1 });
+		const text3 = await writeHostConfig(later);
+		assert.match(statementsOf(text3, "location / {"), /satisfy all;/);
+		assert.doesNotMatch(text3, /satisfy any;/);
+	});
+
+	it("keeps users who aren't admins from changing access lists of hosts and locations with snippets", async () => {
+		const user = userAccess();
+		const list = await accessList(true);
+		const onHost = await insertHost({ snippets: ["authelia"], locations: [loc("/api")] });
+		await assert.rejects(
+			internalProxyHost.update(user, { id: onHost, access_list_id: list }),
+			errs.PermissionError,
+		);
+		await assert.rejects(
+			internalProxyHost.update(user, { id: onHost, locations: [loc("/api", { access_list_id: list })] }),
+			errs.PermissionError,
+		);
+		const onLocation = await insertHost({ locations: [loc("/admin", { snippets: ["authelia"] }), loc("/open")] });
+		await assert.rejects(
+			internalProxyHost.update(user, {
+				id: onLocation,
+				locations: [loc("/admin", { snippets: ["authelia"], access_list_id: list }), loc("/open")],
+			}),
+			errs.PermissionError,
+		);
+		// unchanged (omitted or the same) is fine, and so are the other locations of a host without host snippets
+		await internalProxyHost.update(user, { id: onHost, access_list_id: 0, forward_port: 8099 });
+		await internalProxyHost.update(user, {
+			id: onLocation,
+			locations: [loc("/admin", { snippets: ["authelia"] }), loc("/open", { access_list_id: list })],
+		});
 	});
 
 	it("regenerates hosts with snippets at startup when their config predates the checks, also without reconcile", async () => {

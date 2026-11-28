@@ -4,6 +4,7 @@ import { castJsonIfNeed } from "../lib/helpers.js";
 import { findForbiddenFileDirective } from "../lib/nginx-advanced.js";
 import { findDuplicatePath, matchSavedLocations } from "../lib/nginx-locations.js";
 import {
+	checkLocationAccessListChange,
 	checkLocationSnippetChange,
 	checkServerLocationShadowing,
 	describeSnippetConflict,
@@ -188,6 +189,27 @@ const internalHost = {
 		}
 		if (Array.isArray(data.locations)) {
 			internalHost.assertLocationSnippetsUnchanged(data.locations, row.locations);
+		}
+		// which access list applies where snippets are is the admin's choice too, see
+		// checkLocationAccessListChange() in lib/nginx-snippets.js
+		const denyList = () => {
+			throw new errs.PermissionError(
+				"You do not have permission to change the access list of a host with snippets",
+			);
+		};
+		const listOf = (value) => Number.parseInt(value ?? 0, 10) || 0;
+		if (
+			snippetNamesOfHost(row).length &&
+			typeof data.access_list_id !== "undefined" &&
+			listOf(data.access_list_id) !== listOf(row.access_list_id)
+		) {
+			denyList();
+		}
+		if (
+			Array.isArray(data.locations) &&
+			checkLocationAccessListChange(data.locations, row.locations, normaliseSnippetList(row.snippets).length > 0)
+		) {
+			denyList();
 		}
 	},
 

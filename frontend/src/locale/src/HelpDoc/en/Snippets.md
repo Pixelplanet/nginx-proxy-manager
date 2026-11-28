@@ -49,12 +49,16 @@ locations instead.
 Users who aren't admins can't change snippets. They also can't delete, rename (`/x` and `^~ /x`
 are the same location, `/x/` is another one) or switch off a custom location with snippets, or
 add a location that takes requests away from it (a regex location, or one within its path),
-or from a location of a snippet's server part.
+or from a location of a snippet's server part. Nor can they change the access list of a host or
+location with snippets.
 
 NPM checks this again every time it writes a host's config, reading paths as nginx does
 (`"~^/admin"` is a regex location): a location that would catch a snippet's internal location
 is left out, one that would take requests away from a location with snippets it doesn't have
 answers 503, and the host's status says why. Such a save is refused, also for admins.
+
+With snippets an access list can only restrict further: where a snippet applies, the list is
+used with "satisfy all", even when it is set to Satisfy Any.
 
 A snippet saved before plain prefix and regex locations were refused in server parts is not
 used: every host that uses it (on the host or on a custom location) gets a 503 for every
